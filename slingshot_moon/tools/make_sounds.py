@@ -154,7 +154,8 @@ def make_select(rng):
     t = t_of(0.11)
     first = np.sin(2 * np.pi * ak.hz(ak.midi("A5")) * t) * np.exp(-t / 0.03)
     t2 = np.clip(t - 0.045, 0, None)
-    second = np.sin(2 * np.pi * ak.hz(ak.midi("D6")) * t2) * np.exp(-t2 / 0.035) * (t >= 0.045)
+    ramp = np.clip(t2 / 0.004, 0, 1)  # the second note eases in, so the join doesn't tick
+    second = np.sin(2 * np.pi * ak.hz(ak.midi("D6")) * t2) * np.exp(-t2 / 0.035) * ramp * (t >= 0.045)
     return first * 0.8 + second
 
 

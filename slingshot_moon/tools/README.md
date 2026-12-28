@@ -1,0 +1,18 @@
+# Audio tools
+
+Everything in `music/` and `sounds/` is rendered by these scripts, which write the same bytes
+every time. Run them with the workspace Python (`/home/brad/gh/pydevices/.toolbox/bin/python`),
+which has numpy, scipy, soundfile and the PyDevices audio libraries.
+
+| Script | Does |
+|---|---|
+| `make_music.py` | the theme and its 22.05 kHz mono copy (about 45 s); `--stems DIR` also saves each part |
+| `make_sounds.py` | the eleven effects and their variants into `sounds/` (a few seconds) |
+| `make_mix_demo.py` | 20 s of the theme with a run of effects over it, `shots/audio/mix_demo.wav` |
+| `check_audio.py` | rate, depth, peak, DC, length, edges, catch and mote pitches, loop seam, scale; `--self-test` plants a fault for each check |
+| `plot_all.py` | a plot of every file into `shots/audio/`, and the theme's sections and loop join |
+
+The theme is D major pentatonic (D E F# A B) at 98 beats a minute, 32 bars, 78.37 s. A WAV in
+`music/` loads fastest when it is 44.1 kHz stereo, which is what gamekit's mixer runs at; the
+reduced copy in `music/alt/` is a third the size but gamekit converts it sample by sample in
+Python each time the track starts.

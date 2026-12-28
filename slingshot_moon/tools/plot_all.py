@@ -23,6 +23,7 @@ OUT = os.path.join(HERE, "shots", "audio")
 def main():
     files = sorted(glob.glob(os.path.join(ROOT, "sounds", "*.wav")))
     files.append(os.path.join(ROOT, "music", "theme.wav"))
+    files.append(os.path.join(ROOT, "music", "alt", "theme_22k_mono.wav"))
     files.append(os.path.join(OUT, "mix_demo.wav"))
     for path in files:
         name = os.path.splitext(os.path.basename(path))[0]
