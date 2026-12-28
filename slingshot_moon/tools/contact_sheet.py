@@ -24,7 +24,6 @@ import argparse
 import math
 import os
 import subprocess
-import sys
 import tempfile
 
 import numpy as np
@@ -327,7 +326,6 @@ def scene(screen, pics, W, H, u, tails):
         over(canvas, p, x0 + (x1 - x0) * t - p.shape[1] / 2, y0 + (y1 - y0) * t - p.shape[0] / 2 - math.sin(t * math.pi) * u)
     # comet with a tail along a curve, heading toward the right
     comet = pics["comet"][0]
-    tail = pics["tail"][0]
     pts = []
     for k in range(25):
         t = k / 24.0

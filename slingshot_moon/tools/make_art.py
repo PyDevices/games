@@ -483,7 +483,7 @@ def shift(d, dx, dy):
     out = []
     for tok in re.findall(r"[MLC]|-?\d+\.?\d*", d):
         out.append(tok)
-    res, i, n = [], 0, 0
+    res, n = [], 0
     for tok in out:
         if tok in "MLC":
             res.append(tok)
@@ -501,7 +501,7 @@ def title():
     tips = {"S": (-4, 0), "l": (3, -2), "i": (-3, 1), "n": (3, 0), "g": (-3, 2), "s": (4, -1), "h": (-2, 0), "o": (3, 1), "t": (-4, 0),
             "M": (-3, -2), "n2": (3, 1)}
     gap, x = 10.0, 14.0
-    letters, ring_at, count = [], None, 0
+    letters, count = [], 0
     for ch in word:
         if ch == " ":
             x += 22
