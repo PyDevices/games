@@ -1,0 +1,21 @@
+{
+  "id": "solar_sail",
+  "title": "Solar Sail",
+  "entry": "game.py",
+  "thumbnail": "thumb.svg",
+  "blurb": "Catch the wind between the stars.",
+  "controls": [
+    [
+      "Arrows",
+      "Steer"
+    ],
+    [
+      "Space",
+      "Boost"
+    ],
+    [
+      "Esc / Back",
+      "Leave the game"
+    ]
+  ]
+}

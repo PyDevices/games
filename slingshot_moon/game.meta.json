@@ -1,0 +1,12 @@
+{
+  "id": "slingshot_moon",
+  "entry": "slingshot_moon.py",
+  "title": "Slingshot Moon",
+  "thumbnail": "images/thumbnail.svg",
+  "blurb": "Ride the pull of planets to outrun the dawn.",
+  "controls": [
+    ["Hold", "Swing round a planet"],
+    ["Let go", "Fly onward"],
+    ["Esc / < BACK", "Leave the game"]
+  ]
+}
