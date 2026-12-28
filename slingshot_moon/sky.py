@@ -9,19 +9,27 @@ from math import cos, pi, sin
 # units, velocities in position increments per tick, and time in 1/60 s ticks.
 UNIT = 4096
 HEIGHT = 12 * UNIT
-RADII = (1393, 1966, 2580)
-COMET_RADIUS = 410
-MOON_RADIUS = 532
+GIANT, ROCK, RINGED, OCEAN, LAVA, ICE = range(6)
+PLANET_NAMES = ("planet_giant", "planet_rock", "planet_ringed", "planet_ocean", "planet_lava", "planet_ice")
+RADII = tuple((n * UNIT + 50) // 100 for n in (170, 95, 110, 120, 80, 100))
+RINGS = tuple(UNIT + 8 * radius // 5 for radius in RADII)
+COMET_RADIUS = 35 * UNIT // 100
+MOON_RADIUS = 41 * UNIT // 100
 SPEED = 328
 FULL_GLOW = 300
 PLANETS = 10
 TUTORIAL = (
-    (5 * UNIT, 68 * UNIT // 10, 1, 0),
-    (97 * UNIT // 10, 42 * UNIT // 10, 0, 1),
-    (145 * UNIT // 10, 76 * UNIT // 10, 2, 2),
+    (44 * UNIT // 10, 77 * UNIT // 10, RINGED),
+    (104 * UNIT // 10, 44 * UNIT // 10, GIANT),
+    (156 * UNIT // 10, 82 * UNIT // 10, ROCK),
 )
 RING_CLEARANCE = 12 * UNIT // 100
-DEMO_CLEARANCE = 28 * UNIT // 100
+MAX_RING = max(RINGS)
+MIN_GAP = MAX_RING + RING_CLEARANCE
+WIDE_MIN_GAP = 48 * UNIT // 10
+MAX_GAP = 6 * UNIT
+WIDE_MAX_GAP = 78 * UNIT // 10
+DEMO_CLEARANCE = COMET_RADIUS + UNIT // 8
 CATCH, RELEASE, MOTE = 1, 2, 4
 PLANET, MOON, EDGE, FIZZLE, DAWN = 1, 2, 3, 4, 5
 
@@ -66,7 +74,7 @@ class Planet:
     def __init__(self):
         self.index = -1
         self.x = self.y = self.radius = self.ring = 0
-        self.size = self.kind = self.visited = 0
+        self.kind = self.visited = 0
         self.moon_rate = self.moon_angle = self.moon_x = self.moon_y = 0
         self.motes = tuple(Mote() for _ in range(5))
 
@@ -98,7 +106,7 @@ class Sky:
         self.radius = self.radial_x = self.radial_y = self.phase = self.angular_step = 0
         self.turn = 1
         self.glow = FULL_GLOW
-        self.dawn = -95 * UNIT // 100
+        self.dawn = -16 * UNIT // 10
         self.furthest = 0
         self.chain = self.dust = self.score = self.reason = self.events = 0
         self.epoch = 1
@@ -122,22 +130,29 @@ class Sky:
         index = self.count
         previous = self.last
         if index < len(TUTORIAL):
-            planet.x, planet.y, planet.size, planet.kind = TUTORIAL[index]
+            planet.x, planet.y, planet.kind = TUTORIAL[index]
         else:
-            planet.size = self._random(3)
-            planet.kind = self._random(6)
+            planet.kind = self._random(len(RADII))
             planet.y = (15 * HEIGHT + 99) // 100 + self._random(7 * HEIGHT // 10)
-        planet.radius = RADII[planet.size]
-        planet.ring = UNIT + 8 * planet.radius // 5
+        planet.radius = RADII[planet.kind]
+        planet.ring = RINGS[planet.kind]
         if index >= len(TUTORIAL):
-            gap = (48 * UNIT // 10 if index >= 40 else 3 * UNIT) + self._random(3 * UNIT)
-            planet.x = previous.x + max(gap, previous.ring + planet.ring + RING_CLEARANCE)
+            minimum = WIDE_MIN_GAP if index >= 40 else MIN_GAP
+            maximum = WIDE_MAX_GAP if index >= 40 else MAX_GAP
+            gap = minimum + self._random(maximum - minimum)
+            # Every centre beyond this pair is at least one maximum ring
+            # radius outside the lane's x span. Use y separation within the pair.
+            clear = previous.ring + planet.ring + RING_CLEARANCE
+            dy = abs(planet.y - previous.y)
+            if dy < clear:
+                gap = max(gap, _sqrt(clear * clear - dy * dy) + 1)
+            planet.x = previous.x + gap
         planet.index = index
         planet.visited = 0
         planet.moon_rate = 0
         if index >= 20 and self._random(100) < 32:
             planet.moon_angle = self._random(65536)
-            planet.moon_rate = 348 if index >= 40 and planet.size == 0 else 156
+            planet.moon_rate = 348 if index >= 40 and planet.kind == LAVA else 156
             planet.move_moon()
         self._scatter(planet, previous)
 
@@ -151,7 +166,13 @@ class Sky:
         half_x, half_y = dx >> 1, dy >> 1
         length = 2 * _sqrt(half_x * half_x + half_y * half_y)
         dx, dy = dx * UNIT // length, dy * UNIT // length
-        offset = RADII[2] + UNIT // 4
+        offset = DEMO_CLEARANCE + planet.radius
+        if previous is not None:
+            offset = max(offset, DEMO_CLEARANCE + previous.radius)
+        if previous is None:
+            offset = planet.y - HEIGHT // 2
+        elif min(planet.y, previous.y) - dx * offset // UNIT < UNIT // 2:
+            offset = -offset
         incoming = max(0, length - planet.ring - edge)
         spread = (planet.ring + planet.radius) // 2
         i = 0
@@ -237,7 +258,7 @@ class Sky:
                 continue
             if planet.moon_rate:
                 planet.move_moon()
-            if abs(self.x - planet.x) > planet.ring + 11 * UNIT // 2:
+            if abs(self.x - planet.x) > 2 * MAX_RING + UNIT:
                 continue
             if self._within(planet.x, planet.y, planet.radius + COMET_RADIUS):
                 self.reason = PLANET
@@ -263,7 +284,18 @@ class Sky:
         """Hold for the next ring and release when the tangent clears its body."""
         if self.orbit is None:
             planet = self.departed
-            return planet is None or not self._within(planet.x, planet.y, planet.ring)
+            if planet is not None and self.in_ring(planet):
+                return False
+            # Near an edge, catch closer to the body to keep the orbit in the sky.
+            for planet in self.planets:
+                if planet.index < 0 or not self.in_ring(planet):
+                    continue
+                limit = max(planet.radius + DEMO_CLEARANCE, min(planet.y, HEIGHT - planet.y) - UNIT // 6)
+                if limit >= planet.ring:
+                    return True
+                dx, dy = self.x - planet.x, self.y - planet.y
+                return dx * dx + dy * dy <= limit * limit or dx * self.vx + dy * self.vy >= 0
+            return True
         for planet in self.planets:
             if planet.index == self.orbit.index + 1:
                 dx, dy = planet.x - self.x, planet.y - self.y

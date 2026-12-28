@@ -8,8 +8,8 @@ import sys
 import time
 
 from boarddev import env_get
+from gamekit import Rect, keyboard, keys, music, screen, sounds, storage
 from gamekit import exit as quit_game
-from gamekit import keyboard, keys, music, screen, sounds, storage
 
 _path = __file__.replace("\\", "/")
 BASE = (_path.rsplit("/", 1)[0] or "/") if "/" in _path else "."
@@ -18,7 +18,7 @@ if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
 import sky
-from pictures import Pictures
+from pictures import DAWN_COLOR, SKY, Pictures, heading
 
 board_config = None
 if sys.platform not in ("win32", "linux", "darwin", "android", "emscripten", "webassembly"):
@@ -58,7 +58,6 @@ FIELD = WIDTH * sky.HEIGHT // HEIGHT
 _AHEAD = max(8 * UNIT, (WIDTH - ANCHOR) * sky.HEIGHT // HEIGHT + 2 * UNIT)
 TAIL = 12
 STARS = 44
-BG = "#10132c"
 PALE = "#ffe9c1"
 MUTED = "#b7bfdd"
 ACCENT = "#f0a18c"
@@ -94,6 +93,7 @@ HUD_H = LABEL + 2 * MARGIN
 score_pos = (MARGIN, HUD_H // 2)
 chain_pos = (WIDTH - MARGIN, HUD_H // 2)
 title_pos = (WIDTH // 2, HEIGHT * 29 // 100)
+dawn_solid = Rect(0, 0, 0, HEIGHT)
 moon_pos = (WIDTH // 2, HEIGHT * 42 // 100)
 tag_pos = (WIDTH // 2, HEIGHT * 56 // 100)
 best_pos = (WIDTH // 2, HEIGHT * 66 // 100)
@@ -104,7 +104,7 @@ REASONS = ("", "PLANET IMPACT", "MOON IMPACT", "LEFT THE SKY", "OUT OF GLOW", "C
 
 def _prepare():
     global art, best, best_text, effects, sound
-    art = Pictures(BASE, WIDTH, HEIGHT, sky.RADII)
+    art = Pictures(BASE, WIDTH, HEIGHT)
     best = storage.get("best", 0)
     best_text = "BEST %d" % best
     effects = tuple(getattr(sounds, "catch_%d" % n, None) for n in range(1, 9))
@@ -136,7 +136,7 @@ def _start(seed):
     world.reset(seed)
     i = 0
     while i < TAIL:
-        tail_x[i] = world.x - (TAIL - i) * 2 * world.vx
+        tail_x[i] = world.x - (TAIL - i) * world.vx
         tail_y[i] = world.y
         i += 1
     tail_index = tick = 0
@@ -216,9 +216,8 @@ def update():
 
     world.step(1, held)
     tick = (tick + 1) & 32767
-    if not tick & 1:
-        tail_x[tail_index], tail_y[tail_index] = world.x, world.y
-        tail_index = (tail_index + 1) % TAIL
+    tail_x[tail_index], tail_y[tail_index] = world.x, world.y
+    tail_index = (tail_index + 1) % TAIL
     _read_score()
     events = world.events
     if events & sky.CATCH:
@@ -254,10 +253,13 @@ def _stars(camera_px):
 
 def _playfield():
     camera = world.x - ANCHOR * sky.HEIGHT // HEIGHT
-    _stars(_px(camera))
     dawn = art.dawn
-    front = max(dawn.w // 4, _px(world.dawn - camera))
-    dawn.draw(front - dawn.w // 2, HEIGHT // 2, WIDTH, HEIGHT)
+    front = _px(world.dawn - camera)
+    if front > 0:
+        dawn_solid.w = min(WIDTH, front)
+        screen.draw.filled_rect(dawn_solid, DAWN_COLOR)
+    dawn.draw(front + dawn.w // 2, HEIGHT // 2, WIDTH, HEIGHT)
+    _stars(_px(camera))
 
     budget = 100 - STARS - TAIL - 6
     for planet in world.planets:
@@ -265,8 +267,8 @@ def _playfield():
             continue
         x, y = _px(planet.x - camera), _px(planet.y)
         hot = world.in_ring(planet)
-        budget -= art.rings[planet.size][hot].draw(x, y, WIDTH, HEIGHT)
-        budget -= art.planet[planet.size][planet.kind].draw(x, y, WIDTH, HEIGHT)
+        art.rings[planet.kind].draw(x, y, hot, WIDTH, HEIGHT)
+        budget -= art.planet[planet.kind].draw(x, y, WIDTH, HEIGHT)
         if planet.moon_rate:
             budget -= art.moon.draw(_px(planet.moon_x - camera), _px(planet.moon_y), WIDTH, HEIGHT)
         if planet.index == 0 and world.chain == 0:
@@ -288,7 +290,7 @@ def _playfield():
         pic = art.tail[min(2, (remaining - 1) // 4)]
         pic.draw(_px(tail_x[i] - camera), _px(tail_y[i]), WIDTH, HEIGHT)
         remaining -= 1
-    art.comet.draw(ANCHOR, _px(world.y), WIDTH, HEIGHT)
+    art.comet[heading(world.vx, world.vy)].draw(ANCHOR, _px(world.y), WIDTH, HEIGHT)
 
 
 def draw():
@@ -297,25 +299,19 @@ def draw():
         _prepare()
     if DEMO_SEED is not None:
         frames += 1
-    screen.fill(BG)
+    screen.fill(SKY)
     if state == PLAY:
         _playfield()
-        screen.draw.text(score_text, midleft=score_pos, fontsize=LABEL, color=PALE, shadow=(1, 1), scolor=BG)
-        screen.draw.text(chain_text, midright=chain_pos, fontsize=LABEL, color=ACCENT, shadow=(1, 1), scolor=BG)
+        screen.draw.text(score_text, midleft=score_pos, fontsize=LABEL, color=PALE, shadow=(1, 1), scolor=SKY)
+        screen.draw.text(chain_text, midright=chain_pos, fontsize=LABEL, color=ACCENT, shadow=(1, 1), scolor=SKY)
     elif state == TITLE_SCREEN:
         _stars(0)
-        if art.title is not None:
-            art.title.draw(WIDTH // 2, HEIGHT * 35 // 100, WIDTH, HEIGHT)
-        else:
-            screen.draw.text("SLINGSHOT", center=title_pos, fontsize=TITLE_SIZE, color=PALE)
-            screen.draw.text("MOON", center=moon_pos, fontsize=TITLE_SIZE, color=ACCENT)
+        art.title.draw(WIDTH // 2, HEIGHT * 35 // 100, WIDTH, HEIGHT)
         screen.draw.text(TAGLINE, center=tag_pos, fontsize=TAG_SIZE, color=MUTED)
         screen.draw.text(best_text, center=best_pos, fontsize=LABEL, color=PALE)
         screen.draw.text("PRESS TO START", center=press_pos, fontsize=SMALL, color=ACCENT)
     else:
         _stars(0)
-        if art.end is not None:
-            art.end.draw(WIDTH // 2, HEIGHT * 19 // 100, WIDTH, HEIGHT)
         screen.draw.text(REASONS[world.reason], center=title_pos, fontsize=LABEL, color=ACCENT)
         screen.draw.text(score_text, center=moon_pos, fontsize=TITLE_SIZE, color=PALE)
         screen.draw.text(best_text, center=tag_pos, fontsize=LABEL, color=MUTED)
@@ -341,7 +337,6 @@ def open_display(title=TITLE):
 def launch():
     """Run on a board or desktop with touch anywhere and gamepad A."""
     import gamekit
-
     from controls import ButtonEvents
 
     display = open_display()

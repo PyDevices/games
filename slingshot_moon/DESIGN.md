@@ -32,10 +32,10 @@ press. Set gamekit's `TITLE` and `CONTROLS` too.
 
 Generated as the comet travels, never stored whole.
 
-- Planets come in three sizes. The next one is placed 3 to 6 units ahead and
-  anywhere in the middle 70% of the sky's height, far enough from its
-  neighbours that their capture rings don't overlap and a straight line from
-  one ring to the next is clear.
+- Planets come in six kinds. The next one is usually placed 3.8 to 6 units
+  ahead in the middle 70% of the sky's height. Pairs with large capture rings
+  can need more room. Neighbouring capture rings have a clear straight lane
+  between them.
 - The capture ring is the planet's radius times 1.6, plus one unit. It shows
   as a faint dotted circle, brighter when the comet is inside it.
 - After 20 planets, some carry a moon that circles inside the ring. After 40,

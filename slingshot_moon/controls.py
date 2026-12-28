@@ -4,6 +4,7 @@
 """Feed anywhere-touch and gamepad A into gamekit's mouse hooks."""
 
 import inputevents as ev
+from gamekit import keys
 
 _PAD_BUTTON = 8
 _TOUCH_BUTTON = 9
@@ -30,7 +31,9 @@ class ButtonEvents:
             out = []
             for event in batch:
                 kind = event.type
-                if kind in (ev.FINGERDOWN, ev.FINGERUP):
+                if kind == ev.KEYDOWN and event.key == keys.ESCAPE:
+                    out.append(ev.Quit(ev.QUIT))
+                elif kind in (ev.FINGERDOWN, ev.FINGERUP):
                     was_held = self.board_touch or bool(self.fingers)
                     if kind == ev.FINGERDOWN:
                         self.fingers.add(event.finger_id)

@@ -1,92 +1,62 @@
 # SPDX-FileCopyrightText: 2026 Brad Barnett
 #
 # SPDX-License-Identifier: MIT
-"""Rasterize the game's artwork once at the size of the display."""
+"""Rasterize the game's SVGs once at the size of the display."""
 
-from gamekit import Art, Bitmap, screen
+from math import ceil, cos, radians, sin
+
+from gamekit import Art, Bitmap, Canvas, screen
+from sky import HEIGHT, PLANET_NAMES, RINGS, UNIT, sine
 from svgio import SvgDecoder
 
-from sky import UNIT, sine
-
-PLANET_NAMES = ("planet_giant", "planet_rock", "planet_ringed", "planet_ocean", "planet_lava", "planet_ice")
-PLANET_COLORS = (
-    ("#fbe0a3", "#b46558", "#483053"),
-    ("#ffb995", "#aa5968", "#523452"),
-    ("#e5cdff", "#8564bb", "#41336b"),
-    ("#9af3d9", "#387f94", "#263b71"),
-    ("#ffe1a1", "#dc7655", "#623551"),
-    ("#e0f8ff", "#70a3d2", "#364474"),
-)
-_DETAILS = (
-    ('<path d="M7 38Q48 58 93 26M6 51Q49 68 92 40M9 65Q50 79 90 57" '
-     'fill="none" stroke="#723f60" stroke-opacity=".45" stroke-width="5"/>'
-     '<ellipse cx="65" cy="51" rx="14" ry="6" transform="rotate(-18 65 51)" fill="#f4b384"/>'),
-    ('<g fill="#643c58" fill-opacity=".52"><circle cx="35" cy="34" r="10"/><circle cx="63" cy="56" r="14"/>'
-     '<circle cx="37" cy="70" r="7"/><circle cx="66" cy="30" r="5"/></g>'),
-    '<ellipse cx="50" cy="54" rx="47" ry="13" transform="rotate(-23 50 54)" fill="none" stroke="#d2b7f4" stroke-width="3"/>',
-    '<path d="M19 25Q42 18 47 38T63 60L49 70 40 54 28 53ZM56 19L78 27 87 47 64 43Z" fill="#81cda7" fill-opacity=".7"/>',
-    '<path d="M24 24L38 43 55 35 62 48 51 62 75 79M62 48L82 40M51 62L31 73" fill="none" stroke="#ffc16b" stroke-width="3"/>',
-    '<path d="M27 20L45 42 62 36 78 54 54 73 39 55 20 61Z" fill="#c3eeff" fill-opacity=".4"/>',
-)
-_COMET = ('<defs><radialGradient id="g"><stop stop-color="#fff8d9"/><stop offset=".36" stop-color="#ffe1a3"/>'
-          '<stop offset="1" stop-color="#ff9f73" stop-opacity="0"/></radialGradient></defs>'
-          '<circle cx="50" cy="50" r="48" fill="url(#g)"/><circle cx="50" cy="50" r="20" fill="#fff7d4"/>')
-_TAIL = ('<defs><radialGradient id="t"><stop stop-color="#ffe0a3" stop-opacity=".8"/>'
-         '<stop offset="1" stop-color="#df7e8e" stop-opacity="0"/></radialGradient></defs>'
-         '<circle cx="50" cy="50" r="48" fill="url(#t)"/>')
-_DAWN = ('<defs><linearGradient id="d"><stop stop-color="#fbb08b"/><stop offset=".42" stop-color="#d97b8e"/>'
-         '<stop offset=".76" stop-color="#9a5686" stop-opacity=".73"/>'
-         '<stop offset="1" stop-color="#80518c" stop-opacity="0"/></linearGradient></defs>'
-         '<path d="M0 0H100V750H0Z" fill="url(#d)"/>'
-         '<path d="M38 0Q61 125 47 252T51 494Q63 629 39 750H0V0Z" fill="#ffd0a5" fill-opacity=".23"/>'
-         '<path d="M66 0Q83 172 64 337T66 630L71 750" fill="none" stroke="#ffd0a5" stroke-opacity=".25"/>')
-_MOTE = '<path d="M50 3 60 39 96 50 60 61 50 97 39 61 4 50 39 39Z" fill="%s"/>'
-_STAR = '<circle cx="50" cy="50" r="36" fill="%s"/>'
+SKY = "#0E1034"
+DAWN_COLOR = "#c8567a"
+# Box widths in hundredths of a sky unit, in the same order as PLANET_NAMES.
+_PLANET_WIDTHS = (405, 226, 393, 286, 190, 238)
+_RING_COLORS = ((82, 89, 132), (239, 206, 172))
 
 
-def _planet(kind):
-    light, mid, dark = PLANET_COLORS[kind]
-    return ('<defs><radialGradient id="p" cx="31%%" cy="25%%" r="76%%">'
-            '<stop stop-color="%s"/><stop offset=".54" stop-color="%s"/>'
-            '<stop offset="1" stop-color="%s"/></radialGradient>'
-            '<clipPath id="disc"><circle cx="50" cy="50" r="46"/></clipPath></defs>'
-            '<circle cx="50" cy="50" r="46" fill="url(#p)"/>%s') % (
-                light, mid, dark,
-                _DETAILS[kind] if kind == 2 else '<g clip-path="url(#disc)">' + _DETAILS[kind] + '</g>',
-            )
+def _width(hundredths, height):
+    return max(1, (hundredths * height + 600) // 1200)
 
 
-def _ring(bright):
-    color = "#f0cdad" if bright else "#677399"
-    dots = []
-    for i in range(44):
-        phase = i * 65536 // 44
-        x = 50 + 48 * sine(phase + 16384) / UNIT
-        y = 50 + 48 * sine(phase) / UNIT
-        dots.append('<circle cx="%.2f" cy="%.2f" r="%s" fill="%s"/>' % (x, y, "0.85" if bright else "0.55", color))
-    return "".join(dots)
+def _rotated_svg(source, degrees):
+    # Older svgio builds can still turn outlines via an SVG group. Comet art
+    # uses a 100 by 100 viewBox and the head is at (50, 50).
+    angle = radians(degrees)
+    side = 100 * (abs(cos(angle)) + abs(sin(angle)))
+    margin = (100 - side) / 2
+    inner = source[source.index(b">") + 1:source.rindex(b"</svg>")].decode()
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="%s %s %s %s">'
+           '<g transform="rotate(%s 50 50)">%s</g></svg>'
+           % (margin, margin, side, side, -degrees, inner))
+    return svg.encode(), side
+
+
+def heading(vx, vy):
+    """Return the closest of sixteen clockwise sprite headings."""
+    x, y = abs(vx), abs(vy)
+    if y * 1024 <= x * 204:
+        sector = 0
+    elif y * 1024 <= x * 684:
+        sector = 1
+    elif x * 1024 >= y * 684:
+        sector = 2
+    elif x * 1024 >= y * 204:
+        sector = 3
+    else:
+        sector = 4
+    if vx < 0:
+        sector = 8 - sector
+    return (-sector if vy < 0 else sector) & 15
 
 
 class Sprite:
     """Blit a retained bitmap using one mutable position."""
 
-    def __init__(self, name, data, width, height):
-        dec = SvgDecoder()
-        try:
-            original_w, original_h = dec.open(data)
-        finally:
-            dec.close()
-        scale = height / original_h if width is None else width / original_w
-        if height is not None:
-            scale = min(scale, height / original_h)
-        try:
-            w, h = dec.open(data, scale=scale)
-            pixels, alpha = bytearray(w * h * 2), bytearray(w * h)
-            dec.decode(pixels, alpha)
-        finally:
-            dec.close()
-        self.art = Art(name, (w, h), bitmap=Bitmap(w, h, pixels, alpha))
-        self.w, self.h = w, h
+    def __init__(self, name, bitmap):
+        self.w, self.h = bitmap.w, bitmap.h
+        self.art = Art(name, (self.w, self.h), bitmap=bitmap)
         self.pos = [0, 0]
 
     def draw(self, x, y, width, height):
@@ -99,37 +69,85 @@ class Sprite:
         return True
 
 
-class Pictures:
-    def __init__(self, base, width, height, radii):
-        self.base = base
-        self.height = height
-        self.planet = tuple(tuple(
-            self.load(name, max(2, 2 * radius * height // (12 * UNIT)), fallback=_planet(kind))
-            for kind, name in enumerate(PLANET_NAMES)) for radius in radii)
-        ring_dim, ring_bright = _ring(False), _ring(True)
-        self.rings = tuple((
-            self.load("ring", 2 * (UNIT + 8 * radius // 5) * height // (12 * UNIT), fallback=ring_dim),
-            self.load("ring_bright", 2 * (UNIT + 8 * radius // 5) * height // (12 * UNIT), fallback=ring_bright),
-        ) for radius in radii)
-        self.comet = self.load("comet", max(8, height // 30), fallback=_COMET)
-        self.tail = tuple(self.load("tail", max(2, height // d), fallback=_TAIL) for d in (42, 63, 96))
-        self.moon = self.load("moon", max(3, height // 45), fallback=_planet(1))
-        self.motes = (self.load("mote_1", max(3, height // 68), fallback=_MOTE % "#f6c698"),
-                      self.load("mote_2", max(4, height // 62), fallback=_MOTE % "#fff0bb"))
-        self.stars = (self.load("star_small", max(1, height // 185), fallback=_STAR % "#707cae"),
-                      self.load("star_big", max(2, height // 126), fallback=_STAR % "#a8b0d4"))
-        self.dawn = self.load("dawn", None, height, fallback=_DAWN, source_height=750)
-        self.title = self.load("title", width * 4 // 5, height * 3 // 10)
-        self.end = self.load("end_card", width * 4 // 5, height // 5)
+class CaptureRing:
+    """Keep only the dots of a ring so its empty middle never needs blending."""
 
-    def load(self, name, width, height=None, fallback=None, source_height=100):
-        path = self.base + "/images/" + name + ".svg"
+    def __init__(self, radius, height):
+        reach = (radius * height + HEIGHT // 2) // HEIGHT
+        self.dot_radius = max(1, height // 430)
+        self.dots = tuple(
+            ((reach * sine(i * 65536 // 56 + 16384) + UNIT // 2) // UNIT,
+             (reach * sine(i * 65536 // 56) + UNIT // 2) // UNIT)
+            for i in range(56)
+        )
+
+    def draw(self, x, y, hot, width, height):
+        canvas = screen.canvas
+        color = _RING_COLORS[hot]
+        for dx, dy in self.dots:
+            px, py = x + dx, y + dy
+            if 0 <= px < width and 0 <= py < height:
+                canvas.circle(px, py, self.dot_radius, color, filled=True)
+
+
+class Pictures:
+    def __init__(self, base, width, height):
+        self.base = base + "/images/"
+        self.bitmap_bytes = 0
+        self.native_angles = True
+        decoder = SvgDecoder(memory=256 * 1024)
         try:
-            with open(path, "rb") as file:
-                svg = file.read()
-        except OSError:
-            if fallback is None:
-                return None
-            svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="%d" '
-                   'viewBox="0 0 100 %d">%s</svg>' % (source_height, source_height, fallback)).encode()
-        return Sprite(name, svg, width, height)
+            self.planet = tuple(self._render(decoder, name, self._read(name), _width(size, height))
+                                for name, size in zip(PLANET_NAMES, _PLANET_WIDTHS))
+            self.rings = tuple(CaptureRing(radius, height) for radius in RINGS)
+            comet = self._read("comet")
+            self.comet = tuple(self._render(decoder, "comet", comet, _width(175, height), angle=-i * 22.5)
+                               for i in range(16))
+            tail = self._read("tail")
+            self.tail = tuple(self._render(decoder, "tail", tail, _width(size, height), opacity=opacity)
+                              for size, opacity in ((90, 205), (62, 145), (43, 85)))
+            self.moon = self._render(decoder, "moon", self._read("moon"), _width(89, height))
+            self.motes = tuple(self._render(decoder, name, self._read(name), _width(30, height))
+                               for name in ("mote_1", "mote_2"))
+            self.stars = tuple(self._render(decoder, name, self._read(name), _width(size, height))
+                               for name, size in (("star_small", 5), ("star_big", 15)))
+            self.dawn = self._render(decoder, "dawn", self._read("dawn"), None, height=height)
+            title_width = min(_width(700, height), max(1, width * 19 // 20))
+            self.title = self._render(decoder, "title", self._read("title"), title_width)
+        finally:
+            decoder.close()
+
+    def _read(self, name):
+        with open(self.base + name + ".svg", "rb") as source:
+            return source.read()
+
+    def _render(self, decoder, name, data, width, height=None, angle=0, opacity=255):
+        if angle and self.native_angles:
+            try:
+                w, h = decoder.open(data, width=width, angle=angle)
+            except TypeError:
+                self.native_angles = False
+        if angle and not self.native_angles:
+            data, side = _rotated_svg(data, angle)
+            w, h = decoder.open(data, width=ceil(width * side / 100 - 0.001))
+        elif not angle:
+            if height is not None:
+                w, h = decoder.open(data, height=height)
+            else:
+                w, h = decoder.open(data, width=width)
+        pixels = bytearray(w * h * 2)
+        if height is not None:
+            # The dawn is the first layer over the flat sky. Composite it
+            # here so its large gradient is an opaque copy during play.
+            canvas = Canvas(w, h, buf=pixels)
+            canvas.clear(SKY)
+            alpha = None
+            decoder.decode(pixels)
+        else:
+            alpha = bytearray(w * h)
+            decoder.decode(pixels, alpha)
+            if opacity < 255:
+                for i in range(len(alpha)):
+                    alpha[i] = alpha[i] * opacity // 255
+        self.bitmap_bytes += len(pixels) + (len(alpha) if alpha is not None else 0)
+        return Sprite(name, Bitmap(w, h, pixels, alpha))

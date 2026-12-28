@@ -18,7 +18,7 @@ from sky import UNIT, Sky
 def caught(turn):
     run = Sky(17)
     planet = run.planets[0]
-    run.x, run.y = planet.x + 5 * UNIT // 4, planet.y
+    run.x, run.y = planet.x + 2 * UNIT, planet.y
     run.vx, run.vy = -82, turn * 157
     return run, planet
 
@@ -32,7 +32,7 @@ def test_orbit():
             run.step(1, True)
             x, y = run.x - planet.x, run.y - planet.y
             assert run.orbit is planet
-            assert abs(sqrt(x * x + y * y) - 5 * UNIT // 4) < 5
+            assert abs(sqrt(x * x + y * y) - 2 * UNIT) < 5
             assert abs(sqrt(run.vx * run.vx + run.vy * run.vy) - speed) < 2
             assert turn * (x * run.vy - y * run.vx) > 0
             assert run.glow == sky.FULL_GLOW and not run.reason
@@ -57,6 +57,7 @@ def segment_distance2(px, py, x, y, dx, dy):
 
 
 def test_layout():
+    widened = 0
     for seed in range(17):
         run = Sky(seed, ahead=0)
         moons = 0
@@ -66,14 +67,18 @@ def test_layout():
             planet = run.last
             assert planet.index == previous.index + 1
             assert 1.8 <= planet.y / UNIT <= 10.2
-            spacing = (planet.x - previous.x) / UNIT
-            if planet.index < 40:
-                assert 3.0 <= spacing <= 6.0001
-            else:
-                assert 4.799 <= spacing <= 7.8001
             dx, dy = planet.x - previous.x, planet.y - previous.y
             length = sqrt(dx * dx + dy * dy)
             assert length > planet.ring + previous.ring, "overlapping neighbours"
+            if planet.index >= 3:
+                minimum, maximum = (3.839, 6) if planet.index < 40 else (4.799, 7.8)
+                assert dx / UNIT >= minimum
+                clear = planet.ring + previous.ring + sky.RING_CLEARANCE
+                assert length > clear, "missing clearance between rings"
+                if dx / UNIT > maximum:
+                    # A wider gap must be needed to give the pair its clearance.
+                    assert (dx - 1) ** 2 + dy * dy <= clear * clear
+                    widened += 1
             sx = previous.x + dx * previous.ring / length
             sy = previous.y + dy * previous.ring / length
             gap = 1 - (previous.ring + planet.ring) / length
@@ -91,6 +96,32 @@ def test_layout():
                 assert planet.index >= 20
                 assert planet.radius + sky.MOON_RADIUS < distance < planet.ring - sky.MOON_RADIUS
         assert moons > 0
+    assert widened > 0, "large pairs never widened the gap"
+
+
+def test_six_kinds():
+    run = Sky(17, ahead=0)
+    seen = 0
+    for _ in range(80):
+        planet = run.last
+        body = (170, 95, 110, 120, 80, 100)[planet.kind]
+        assert abs(100 * planet.radius - body * UNIT) <= 50
+        assert planet.ring == UNIT + 8 * planet.radius // 5
+        seen |= 1 << planet.kind
+        run.fill(planet.x + 1)
+    assert seen == 0b111111
+
+
+def test_ringed_decoration():
+    run = Sky(17)
+    planet = run.planets[0]
+    assert planet.kind == sky.RINGED
+    # Fly inside the decorative rings, then just inside the solid hit radius.
+    for margin, reason in ((UNIT // 5, 0), (-1, sky.PLANET)):
+        run.x = planet.x - planet.radius - sky.COMET_RADIUS - run.vx - margin
+        run.y = planet.y
+        run.step(1, False)
+        assert run.reason == reason
 
 
 def signature(seed):
@@ -99,7 +130,7 @@ def signature(seed):
     for _ in range(80):
         planet = run.last
         motes = tuple((mote.x, mote.y) for mote in planet.motes)
-        result.append((planet.x, planet.y, planet.kind, planet.size, planet.moon_rate, planet.moon_angle, motes))
+        result.append((planet.x, planet.y, planet.kind, planet.radius, planet.moon_rate, planet.moon_angle, motes))
         run.fill(planet.x + 1)
     return result
 
@@ -153,7 +184,8 @@ def test_chain_and_score():
     run = Sky(17)
     for index, chain in ((0, 1), (1, 2), (0, 1)):
         planet = run.planets[index]
-        run.x, run.y = planet.x, planet.y - 4506
+        radius = (planet.radius + sky.COMET_RADIUS + planet.ring) // 2
+        run.x, run.y = planet.x, planet.y - radius
         run.orbit = None
         run.step(1, True)
         assert run.chain == chain and run.events & sky.CATCH
@@ -197,6 +229,7 @@ def test_step_heap():
 
 
 CHECKS = (
-    test_orbit, test_release, test_layout, test_seed, test_planet, test_moon,
+    test_orbit, test_release, test_layout, test_six_kinds, test_ringed_decoration,
+    test_seed, test_planet, test_moon,
     test_edge, test_fizzle, test_dawn, test_chain_and_score, test_step_heap,
 )
