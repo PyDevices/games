@@ -1,0 +1,21 @@
+{
+  "id": "moon_pool",
+  "title": "Moon Pool",
+  "entry": "game.py",
+  "thumbnail": "thumb.svg",
+  "blurb": "Dive beneath the ice on a distant moon.",
+  "controls": [
+    [
+      "Arrows",
+      "Steer"
+    ],
+    [
+      "Space",
+      "Boost"
+    ],
+    [
+      "Esc / Back",
+      "Leave the game"
+    ]
+  ]
+}

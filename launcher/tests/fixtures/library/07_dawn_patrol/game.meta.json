@@ -1,0 +1,21 @@
+{
+  "id": "dawn_patrol",
+  "title": "Dawn Patrol",
+  "entry": "game.py",
+  "thumbnail": "thumb.svg",
+  "blurb": "Fly a final lap before the sun comes up.",
+  "controls": [
+    [
+      "Arrows",
+      "Steer"
+    ],
+    [
+      "Space",
+      "Boost"
+    ],
+    [
+      "Esc / Back",
+      "Leave the game"
+    ]
+  ]
+}

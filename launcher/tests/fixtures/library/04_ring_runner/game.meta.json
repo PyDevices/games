@@ -1,0 +1,21 @@
+{
+  "id": "ring_runner",
+  "title": "Ring Runner",
+  "entry": "game.py",
+  "thumbnail": "thumb.svg",
+  "blurb": "Thread the gaps in a planet's rings.",
+  "controls": [
+    [
+      "Arrows",
+      "Steer"
+    ],
+    [
+      "Space",
+      "Boost"
+    ],
+    [
+      "Esc / Back",
+      "Leave the game"
+    ]
+  ]
+}
