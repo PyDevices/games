@@ -63,20 +63,42 @@ scaled each frame.
 
 ## Performance budget
 
-Target 60 frames a second at 800x480 on an ESP32-P4, never under 30, and 30
-at 1280x720.
+The first board is the ESP32-P4 Devkit. Its 800x480 panel refreshes at 45.2 Hz
+and a frame waits for it, so a steady rate is 45.2, 22.6 or 15.1 frames a
+second and nothing between. The target is 45: everything a frame does fits in
+22 ms. At 1280x720 the target is 30.
+
+Measured on that board at 800x480, in nanoseconds for each pixel of a sprite's
+box:
+
+| What is drawn | Cost |
+|---|---|
+| Fully transparent pixels | 20 |
+| Fully opaque pixels of a sprite with an alpha plane | 70 |
+| Partly transparent pixels (glows, soft edges, gradients to clear) | 300 |
+| An opaque rectangle copy | 20 to 55 |
+| A colour-keyed sprite | 55 to 100 |
+
+A frame with nothing drawn costs 4.5 ms. Each Actor costs about 90
+microseconds of Python on top of its pixels (63 to draw, 28 to move). So:
 
 - Clear to one flat colour each frame. No full-screen background picture.
-- At most 100 sprites on screen: about 50 stars in two drifting layers (tiny),
-  6 planets, 3 moons, 40 motes, the comet with a tail of 12, the dawn band,
+- **Partly transparent pixels are the budget.** Art has hard, anti-aliased
+  edges and opaque bodies: no halos, soft glows or wide feathered edges. Keep
+  the partly transparent area on screen under 15,000 pixels (4.5 ms).
+- **The dawn band can't be a gradient to clear**: 160x480 of it would cost
+  23 ms. It is drawn already mixed with the sky colour, as an opaque picture,
+  before anything that passes in front of it.
+- Opaque sprite area on screen stays under 60,000 pixels (4 ms): about four
+  planets at 800x480.
+- At most 60 Actors on screen (5.5 ms): about 24 stars in two drifting layers,
+  4 planets, 2 moons, 16 motes, the comet with a tail of 8, the dawn band,
   the score.
-- The dawn band is one tall narrow picture, drawn once and moved.
 - `update()` allocates nothing per frame: fixed pools for stars, motes, tail
   and planets, no lists or tuples built in the loop, text redrawn only when
-  its number changes.
+  its number changes. The rules take under 3 ms a frame.
 - Sound effects are short WAVs held in memory. Music is the cheapest format
-  that sounds right, measured on the board; a WAV stream if decoding costs
-  frames.
+  that sounds right, measured on the board.
 
 ## Look and sound
 
