@@ -1,0 +1,274 @@
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
+"""Generate and play Slingshot Moon in display-independent units."""
+
+from math import cos, pi, sin
+
+# MicroPython can allocate even for a float addition. Positions are in 1/4096
+# units, velocities in position increments per tick, and time in 1/60 s ticks.
+UNIT = 4096
+HEIGHT = 12 * UNIT
+RADII = (1393, 1966, 2580)
+COMET_RADIUS = 410
+MOON_RADIUS = 532
+SPEED = 328
+FULL_GLOW = 300
+PLANETS = 10
+TUTORIAL = (
+    (5 * UNIT, 68 * UNIT // 10, 1, 0),
+    (97 * UNIT // 10, 42 * UNIT // 10, 0, 1),
+    (145 * UNIT // 10, 76 * UNIT // 10, 2, 2),
+)
+RING_CLEARANCE = 12 * UNIT // 100
+DEMO_CLEARANCE = 28 * UNIT // 100
+CATCH, RELEASE, MOTE = 1, 2, 4
+PLANET, MOON, EDGE, FIZZLE, DAWN = 1, 2, 3, 4, 5
+
+# A 16-bit phase covers a full turn. Keep one quadrant and interpolate between samples.
+_SINE = tuple(round(UNIT * sin(i * pi / 512)) for i in range(257))
+_MOTE_ARC = tuple((round(UNIT * cos(a)), round(UNIT * sin(a))) for a in (-0.6, -0.17, 0.26))
+
+
+def sine(phase):
+    phase &= 65535
+    index = phase & 16383 if not phase & 16384 else 16384 - (phase & 16383)
+    sample, fraction = index >> 6, index & 63
+    value = _SINE[sample]
+    if fraction:
+        value += (_SINE[sample + 1] - value) * fraction >> 6
+    return -value if phase & 32768 else value
+
+
+def _sqrt(value):
+    """Return the integer square root using shifts and subtraction."""
+    bit = 1 << 28
+    root = 0
+    while bit > value:
+        bit >>= 2
+    while bit:
+        if value >= root + bit:
+            value -= root + bit
+            root = (root >> 1) + bit
+        else:
+            root >>= 1
+        bit >>= 2
+    return root
+
+
+class Mote:
+    def __init__(self):
+        self.x = self.y = 0
+        self.live = False
+
+
+class Planet:
+    def __init__(self):
+        self.index = -1
+        self.x = self.y = self.radius = self.ring = 0
+        self.size = self.kind = self.visited = 0
+        self.moon_rate = self.moon_angle = self.moon_x = self.moon_y = 0
+        self.motes = tuple(Mote() for _ in range(5))
+
+    def move_moon(self):
+        self.moon_angle = (self.moon_angle + self.moon_rate) & 65535
+        distance = (self.radius + self.ring) // 2
+        self.moon_x = self.x + distance * sine(self.moon_angle + 16384) // UNIT
+        self.moon_y = self.y + distance * sine(self.moon_angle) // UNIT
+
+
+class Sky:
+    """Keep a rolling set of planets, their moons, and their stardust."""
+
+    def __init__(self, seed, ahead=22 * UNIT):
+        self.planets = tuple(Planet() for _ in range(PLANETS))
+        self.ahead = ahead
+        self.reset(seed)
+
+    def reset(self, seed):
+        self.random = seed & 65535
+        self.count = 0
+        self.last = None
+        for planet in self.planets:
+            planet.index = -1
+        self.x, self.y = 0, HEIGHT // 2
+        self.vx, self.vy = SPEED, 0
+        self.speed = SPEED
+        self.orbit = self.departed = None
+        self.radius = self.radial_x = self.radial_y = self.phase = self.angular_step = 0
+        self.turn = 1
+        self.glow = FULL_GLOW
+        self.dawn = -95 * UNIT // 100
+        self.furthest = 0
+        self.chain = self.dust = self.score = self.reason = self.events = 0
+        self.epoch = 1
+        self.fill(self.x)
+
+    def _random(self, limit):
+        self.random = (109 * self.random + 1021) & 65535
+        return (self.random >> 4) * limit // UNIT
+
+    def fill(self, x):
+        """Extend the sky beyond x without replacing a planet near the comet."""
+        while self.last is None or self.last.x < x + self.ahead:
+            planet = self.planets[self.count % PLANETS]
+            if planet.index >= 0 and planet.x + planet.ring >= x - 4 * UNIT:
+                return
+            self._place(planet)
+            self.last = planet
+            self.count += 1
+
+    def _place(self, planet):
+        index = self.count
+        previous = self.last
+        if index < len(TUTORIAL):
+            planet.x, planet.y, planet.size, planet.kind = TUTORIAL[index]
+        else:
+            planet.size = self._random(3)
+            planet.kind = self._random(6)
+            planet.y = (15 * HEIGHT + 99) // 100 + self._random(7 * HEIGHT // 10)
+        planet.radius = RADII[planet.size]
+        planet.ring = UNIT + 8 * planet.radius // 5
+        if index >= len(TUTORIAL):
+            gap = (48 * UNIT // 10 if index >= 40 else 3 * UNIT) + self._random(3 * UNIT)
+            planet.x = previous.x + max(gap, previous.ring + planet.ring + RING_CLEARANCE)
+        planet.index = index
+        planet.visited = 0
+        planet.moon_rate = 0
+        if index >= 20 and self._random(100) < 32:
+            planet.moon_angle = self._random(65536)
+            planet.moon_rate = 348 if index >= 40 and planet.size == 0 else 156
+            planet.move_moon()
+        self._scatter(planet, previous)
+
+    def _scatter(self, planet, previous):
+        edge = 0
+        dx, dy = planet.x, 0
+        if previous is not None:
+            edge = previous.ring
+            dx, dy = planet.x - previous.x, planet.y - previous.y
+        # Halve the inputs so their squares stay small integers on a 32-bit port.
+        half_x, half_y = dx >> 1, dy >> 1
+        length = 2 * _sqrt(half_x * half_x + half_y * half_y)
+        dx, dy = dx * UNIT // length, dy * UNIT // length
+        offset = RADII[2] + UNIT // 4
+        incoming = max(0, length - planet.ring - edge)
+        spread = (planet.ring + planet.radius) // 2
+        i = 0
+        while i < len(planet.motes):
+            mote = planet.motes[i]
+            if i < 2:
+                along = planet.ring + (i + 1) * incoming // 3
+                mote.x = planet.x + (dy * offset - dx * along) // UNIT
+                mote.y = planet.y - (dx * offset + dy * along) // UNIT
+            else:
+                c, s = _MOTE_ARC[i - 2]
+                mote.x = planet.x + ((dy * c + dx * s) // UNIT) * spread // UNIT
+                mote.y = planet.y + ((dy * s - dx * c) // UNIT) * spread // UNIT
+            mote.live = True
+            i += 1
+
+    def _catch(self, planet, dx, dy, distance):
+        self.orbit = planet
+        self.radius = distance
+        self.radial_x, self.radial_y = dx, dy
+        self.phase = 0
+        self.speed = _sqrt(self.vx * self.vx + self.vy * self.vy)
+        self.turn = 1 if dx * self.vy - dy * self.vx >= 0 else -1
+        self.angular_step = self.turn * (self.speed * 10430 // distance)
+        self.glow = FULL_GLOW
+        if planet.visited == self.epoch:
+            self.epoch += 1
+            self.chain = 0
+        self.chain += 1
+        planet.visited = self.epoch
+        self.events |= CATCH
+
+    def step(self, dt, held):
+        """Advance by dt ticks of 1/60 second while the button is held or released."""
+        self.events = 0
+        while dt > 0 and not self.reason:
+            self._advance(held)
+            dt -= 1
+
+    def _advance(self, held):
+        if self.orbit is not None and not held:
+            self.departed = self.orbit
+            self.orbit = None
+            self.events |= RELEASE
+        if self.orbit is None and held:
+            for planet in self.planets:
+                if planet.index < 0:
+                    continue
+                dx, dy = self.x - planet.x, self.y - planet.y
+                ring = planet.ring
+                if abs(dx) <= ring and abs(dy) <= ring:
+                    d2 = dx * dx + dy * dy
+                    hit = planet.radius + COMET_RADIUS
+                    if hit * hit < d2 <= ring * ring:
+                        self._catch(planet, dx, dy, _sqrt(d2))
+                        break
+        if self.orbit is None:
+            self.x += self.vx
+            self.y += self.vy
+            self.glow -= 1
+        else:
+            self.phase = (self.phase + self.angular_step) & 65535
+            c, s = sine(self.phase + 16384), sine(self.phase)
+            dx = (self.radial_x * c - self.radial_y * s) // UNIT
+            dy = (self.radial_x * s + self.radial_y * c) // UNIT
+            self.x = self.orbit.x + dx
+            self.y = self.orbit.y + dy
+            self.vx = (-dy * self.speed * self.turn + self.radius // 2) // self.radius
+            self.vy = (dx * self.speed * self.turn + self.radius // 2) // self.radius
+
+        self.furthest = max(self.furthest, self.x)
+        self.dawn += min(218, 58 + self.furthest // 4000)
+        if self.y < 0 or self.y > HEIGHT:
+            self.reason = EDGE
+        elif self.x - COMET_RADIUS <= self.dawn:
+            self.reason = DAWN
+        elif self.glow <= 0:
+            self.reason = FIZZLE
+
+        self.fill(self.x)
+        for planet in self.planets:
+            if planet.index < 0:
+                continue
+            if planet.moon_rate:
+                planet.move_moon()
+            if abs(self.x - planet.x) > planet.ring + 11 * UNIT // 2:
+                continue
+            if self._within(planet.x, planet.y, planet.radius + COMET_RADIUS):
+                self.reason = PLANET
+                break
+            if planet.moon_rate and self._within(planet.moon_x, planet.moon_y, MOON_RADIUS + COMET_RADIUS):
+                self.reason = MOON
+                break
+            for mote in planet.motes:
+                if mote.live and self._within(mote.x, mote.y, UNIT // 4):
+                    mote.live = False
+                    self.dust += 5 * max(1, self.chain)
+                    self.events |= MOTE
+        self.score = self.furthest // UNIT * 10 + (self.furthest % UNIT) * 10 // UNIT + self.dust
+
+    def in_ring(self, planet):
+        return self._within(planet.x, planet.y, planet.ring)
+
+    def _within(self, x, y, radius):
+        dx, dy = self.x - x, self.y - y
+        return abs(dx) <= radius and abs(dy) <= radius and dx * dx + dy * dy <= radius * radius
+
+    def demo_held(self):
+        """Hold for the next ring and release when the tangent clears its body."""
+        if self.orbit is None:
+            planet = self.departed
+            return planet is None or not self._within(planet.x, planet.y, planet.ring)
+        for planet in self.planets:
+            if planet.index == self.orbit.index + 1:
+                dx, dy = planet.x - self.x, planet.y - self.y
+                if self.vx * dx + self.vy * dy <= 0:
+                    return True
+                impact = abs(self.vx * dy - self.vy * dx) // self.speed
+                return not (planet.radius + DEMO_CLEARANCE < impact < planet.ring - RING_CLEARANCE)
+        return True
