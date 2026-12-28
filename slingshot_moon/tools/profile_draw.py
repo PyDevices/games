@@ -147,6 +147,9 @@ if __name__ == "__main__":
     import slingshot_moon as app
 
     app.BASE = "."
+    app.WIDTH, app.HEIGHT = 800, 480
+    if not hasattr(app, "FIELD"):
+        app._layout()
     app.quit_game = lambda: None
     engine.enabled = False
     screen.canvas = Canvas(app.WIDTH, app.HEIGHT)

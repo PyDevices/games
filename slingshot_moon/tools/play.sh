@@ -7,6 +7,12 @@ set -euo pipefail
 : "${OMNIPYTHON:?set OMNIPYTHON to a checkout of OmniPython}"
 cd "$(dirname "$0")/.."
 stack=$OMNIPYTHON
-export MICROPYPATH=".:.frozen:$stack/packages/gamekit:$stack/lib"
-export SLINGSHOT_SIZE=${1:-800x480}
+size=${1:-800x480}
+if [[ ! $size =~ ^([1-9][0-9]*)[xX]([1-9][0-9]*)$ ]]; then
+    echo "Expected a positive WIDTHxHEIGHT, got $size" >&2
+    exit 2
+fi
+export OMNIPYTHON_WIDTH=${BASH_REMATCH[1]} OMNIPYTHON_HEIGHT=${BASH_REMATCH[2]}
+export OMNIPYTHON_SCALE=${OMNIPYTHON_SCALE:-1}
+export MICROPYPATH=".:$stack/board_configs/desktop:$stack/packages/gamekit:$stack/lib:.frozen"
 exec micropython -X heapsize=32M slingshot_moon.py
