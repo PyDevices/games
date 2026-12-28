@@ -16,3 +16,19 @@ The theme is D major pentatonic (D E F# A B) at 98 beats a minute, 32 bars, 78.3
 `music/` loads fastest when it is 44.1 kHz stereo, which is what gamekit's mixer runs at; the
 reduced copy in `music/alt/` is a third the size but gamekit converts it sample by sample in
 Python each time the track starts.
+
+## Draw profiler
+
+From the game directory, run a seed-17 demo on an in-memory 800×480
+canvas with Linux MicroPython.
+
+```sh
+stack=$HOME/gh/pydevices/omnipython
+export MICROPYPATH=".:.frozen:$stack/packages/gamekit:$stack/lib"
+timeout 45s ~/bin/micropython -X heapsize=32M tools/profile_draw.py
+```
+
+The clock advances 1/60 s per frame. Timings exclude audio, display flip,
+and startup. A second run counts framebuffer operations and counts each
+batch of directly stamped dots as one submission. Pass a source directory
+as the final argument to profile another revision with the same art.

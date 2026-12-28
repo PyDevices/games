@@ -3,16 +3,35 @@
 # SPDX-License-Identifier: MIT
 """Rasterize the game's SVGs once at the size of the display."""
 
+from array import array
 from math import ceil, cos, radians, sin
+from sys import implementation
 
-from gamekit import Art, Bitmap, screen
+from gamekit import Art, Bitmap
 from gamekit.colors import rgba, to565
 from gamekit.text import get_font, layout
+from pygraphics import RGB565, FrameBuffer
 from sky import PLANET_NAMES, UNIT, sine
 from svgio import SvgDecoder
 
+draw_small_stars = stamp_ring = None
+if implementation.name == "micropython":
+    try:
+        import raster
+    except SyntaxError as exc:
+        # Some ports compile Python but do not support the Viper decorator.
+        if "invalid micropython decorator" not in str(exc):
+            raise
+    else:
+        draw_small_stars = raster.draw_small_stars
+        stamp_ring = raster.stamp_ring
+
+
 SKY = "#0E1034"
 DAWN_COLOR = "#c8567a"
+SKY_565 = to565(*rgba(SKY)[:3])
+DAWN_565 = to565(*rgba(DAWN_COLOR)[:3])
+STAR_COLOR = to565(109, 120, 158)
 # Box widths in hundredths of a sky unit, in the same order as PLANET_NAMES.
 _PLANET_WIDTHS = (405, 226, 393, 286, 190, 238)
 _RING_COLORS = (to565(82, 89, 132), to565(246, 213, 174))
@@ -55,21 +74,31 @@ def heading(vx, vy):
 
 
 class Sprite:
-    """Blit a retained bitmap using one mutable position."""
+    """Retain the native pixels and their centre offset."""
 
     def __init__(self, name, bitmap):
         self.w, self.h = bitmap.w, bitmap.h
+        self.cx, self.cy = self.w // 2, self.h // 2
+        self.bitmap = bitmap
+        self.pix, self.alpha = bitmap.pix, bitmap.alpha
         self.art = Art(name, (self.w, self.h), bitmap=bitmap)
-        self.pos = [0, 0]
 
-    def draw(self, x, y, width, height):
-        x -= self.w // 2
-        y -= self.h // 2
-        if x >= width or y >= height or x + self.w <= 0 or y + self.h <= 0:
+    def draw(self, canvas, x, y, direct):
+        x -= self.cx
+        y -= self.cy
+        w, h = self.w, self.h
+        if x >= canvas.width or y >= canvas.height or x + w <= 0 or y + h <= 0:
             return False
-        self.pos[0], self.pos[1] = x, y
-        screen.blit(self.art, self.pos)
+        if direct:
+            canvas.fb.blit_blend(self.pix, self.alpha, x, y, w, h)
+        elif canvas.scale == 1 and not canvas.letterboxed:
+            canvas.blit(self.bitmap, x, y)
+        else:
+            canvas.blit(self.art.bitmap(canvas.scale), canvas.dx(x), canvas.dy(y))
         return True
+
+
+_RING_OFFSETS = array("H", (component + UNIT for point in _RING_POINTS for component in point))
 
 
 def draw_ring(canvas, x, y, radius, hot):
@@ -77,8 +106,11 @@ def draw_ring(canvas, x, y, radius, hot):
     width, height = canvas.screen_w, canvas.screen_h
     if x + radius < 0 or x - radius >= width:
         return
-    pixels = canvas.buf
     color = _RING_COLORS[hot]
+    if stamp_ring is not None:
+        stamp_ring(canvas.buf, x, y, radius, _RING_OFFSETS, width, height, color)
+        return
+    pixels = canvas.buf
     low, high = color & 255, color >> 8
     wide = height >= 400
     stride = 2 * width
@@ -106,9 +138,11 @@ def draw_ring(canvas, x, y, radius, hot):
 class Label:
     """Keep one coverage mask and reset it only when the text changes."""
 
-    def __init__(self, base, size, color):
+    def __init__(self, base, size, color, direct):
+        self.direct = direct
         self.font = get_font(base, None, size)
         self.color = rgba(color)[:3]
+        self.rgb565 = to565(*self.color)
         self.mask = None
 
     def set(self, text):
@@ -117,19 +151,23 @@ class Label:
         else:
             self.mask = None
 
-    def draw(self, x, y, anchor=0):
-        if self.mask is not None:
-            screen.canvas.blend_mask(
-                self.mask, self.w, self.h, x - self.w * anchor // 2, y - self.h // 2, self.color
-            )
+    def draw(self, canvas, x, y, anchor=0):
+        mask = self.mask
+        if mask is not None:
+            w, h = self.w, self.h
+            x -= w * anchor // 2
+            y -= h // 2
+            if self.direct:
+                canvas.fb.blit_alpha(mask, x, y, w, h, self.rgb565)
+            else:
+                canvas.blend_mask(mask, w, h, x, y, self.color)
 
 
 def _dawn_edge(bitmap):
     """Find the wavy front in each opaque scanline of the supplied art."""
     pixels = bitmap.pix
     w = bitmap.w
-    sky_color = to565(*rgba(SKY)[:3])
-    low, high = sky_color & 255, sky_color >> 8
+    low, high = SKY_565 & 255, SKY_565 >> 8
     rows = []
     for y in range(bitmap.h):
         x = w - 1
@@ -164,13 +202,14 @@ class Pictures:
             self.motes = tuple(self._render(decoder, name, self._read(name), _width(30, height))
                                for name in ("mote_1", "mote_2"))
             size = _width(5, height)
-            dot = to565(109, 120, 158)
+            dot = STAR_COLOR
             pixels = bytearray(bytes((dot & 255, dot >> 8)) * (size * size))
             self.stars = (Sprite("star_small", Bitmap(size, size, pixels)),
                           self._render(decoder, "star_big", self._read("star_big"), _width(15, height)))
             self.bitmap_bytes += len(pixels)
             self.dawn = self._render(decoder, "dawn", self._read("dawn"), None, height=height)
-            self.dawn_edge = _dawn_edge(self.dawn.art.bitmap(1))
+            self.dawn_edge = _dawn_edge(self.dawn.bitmap)
+            self.dawn_fb = FrameBuffer(self.dawn.pix, self.dawn.w, self.dawn.h, RGB565, areas=False)
             title_width = min(_width(700, height), max(1, width * 19 // 20))
             self.title = self._render(decoder, "title", self._read("title"), title_width)
         finally:

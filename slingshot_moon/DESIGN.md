@@ -94,8 +94,7 @@ box:
 | An opaque rectangle copy | 20 to 55 |
 | A colour-keyed sprite | 55 to 100 |
 
-A frame with nothing drawn costs 4.5 ms. Each Actor costs about 90
-microseconds of Python on top of its pixels (63 to draw, 28 to move). So:
+A frame with nothing drawn costs 4.5 ms.
 
 - Clear to one flat colour each frame. No full-screen background picture.
 - **Partly transparent pixels are the budget.** Art has hard, anti-aliased
@@ -107,9 +106,11 @@ microseconds of Python on top of its pixels (63 to draw, 28 to move). So:
   its wavy front.
 - Opaque sprite area on screen stays under 60,000 pixels (4 ms): about four
   planets at 800x480.
-- At most 60 Actors on screen (5.5 ms): about 24 stars in two drifting layers,
+- At most 60 sprites on screen: about 24 stars in two drifting layers,
   4 planets, 2 moons, 16 motes, the comet with a tail of 8, the dawn band,
-  the score.
+  the score. On a 1:1 canvas, submit retained bitmaps directly to the
+  current framebuffer. Stamp a whole capture ring and the small star
+  layer in one call each on ports with Viper.
 - `update()` allocates nothing per frame: fixed pools for stars, motes, tail
   and planets, no lists or tuples built in the loop, text redrawn only when
   its number changes. The rules take under 3 ms a frame.

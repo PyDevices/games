@@ -6,10 +6,12 @@
 import json
 import sys
 import time
+from array import array
 
 from boarddev import env_get
-from gamekit import Rect, keyboard, keys, music, screen, sounds, storage
 from gamekit import exit as quit_game
+from gamekit import keyboard, keys, music, screen, sounds, storage
+from gamekit.colors import to565
 
 _path = __file__.replace("\\", "/")
 BASE = (_path.rsplit("/", 1)[0] or "/") if "/" in _path else "."
@@ -18,7 +20,18 @@ if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
 import sky
-from pictures import DAWN_COLOR, SKY, Label, Pictures, draw_ring, heading
+from pictures import (
+    DAWN_565,
+    DAWN_COLOR,
+    SKY,
+    SKY_565,
+    STAR_COLOR,
+    Label,
+    Pictures,
+    draw_ring,
+    draw_small_stars,
+    heading,
+)
 from records import record_end
 
 board_config = None
@@ -77,6 +90,7 @@ DEMO_TIME = 60 * sky.SECOND
 _FRAME_TIMES = {ms / 1000: ms * (sky.SECOND // 1000) for ms in range(100)}
 UNIT = sky.UNIT
 ANCHOR = min(WIDTH * 6 // 25, HEIGHT * 11 // 60)
+ANCHOR_WORLD = ANCHOR * sky.HEIGHT // HEIGHT
 FIELD = WIDTH * sky.HEIGHT // HEIGHT
 _AHEAD = max(8 * UNIT, (WIDTH - ANCHOR) * sky.HEIGHT // HEIGHT + 2 * UNIT)
 TAIL = sky.TAIL
@@ -104,6 +118,8 @@ score_label = chain_label = hold_label = None
 warning = False
 star_x = [0] * STARS
 star_y = [0] * STARS
+star_rows = None
+direct_pixels = direct_blend = False
 aim_x = [0] * sky.AIM_DOTS
 aim_y = [0] * sky.AIM_DOTS
 frames = demo_played = demo_best = demo_distance = 0
@@ -122,8 +138,8 @@ MARGIN = max(8, HEIGHT // 34)
 HUD_H = LABEL + 2 * MARGIN
 AIM_SIZE = max(2, HEIGHT // 160)
 AIM_COLOR = (250, 218, 163)
+AIM_565 = to565(*AIM_COLOR)
 title_pos = (WIDTH // 2, HEIGHT * 29 // 100)
-dawn_solid = Rect(0, 0, 0, HEIGHT)
 moon_pos = (WIDTH // 2, HEIGHT * 42 // 100)
 tag_pos = (WIDTH // 2, HEIGHT * 56 // 100)
 best_pos = (WIDTH // 2, HEIGHT * 66 // 100)
@@ -133,9 +149,15 @@ REASONS = ("", "PLANET IMPACT", "MOON IMPACT", "LEFT THE SKY", "OUT OF GLOW", "C
 
 def _prepare():
     global art, best, best_text, effects, mote_notes, sound, score_label, chain_label, hold_label
+    global direct_pixels, direct_blend, star_rows
+    canvas = screen.canvas
+    direct_pixels = canvas.scale == 1 and not canvas.letterboxed
+    direct_blend = direct_pixels and hasattr(canvas.fb, "blit_blend")
     art = Pictures(BASE, WIDTH, HEIGHT)
-    score_label, chain_label = Label(BASE, LABEL, PALE), Label(BASE, LABEL, ACCENT)
-    hold_label = Label(BASE, SMALL, PALE)
+    direct_alpha = direct_pixels and hasattr(canvas.fb, "blit_alpha")
+    score_label = Label(BASE, LABEL, PALE, direct_alpha)
+    chain_label = Label(BASE, LABEL, ACCENT, direct_alpha)
+    hold_label = Label(BASE, SMALL, PALE, direct_alpha)
     score_label.set(score_text)
     chain_label.set(chain_text)
     hold_label.set("HOLD")
@@ -151,12 +173,16 @@ def _prepare():
         music.play("theme")
     except KeyError:
         pass
+    star_rows = array("I")
     seed = 1961
     for i in range(STARS):
         seed = (109 * seed + 1021) & 65535
         star_x[i] = seed * WIDTH // 65536
         seed = (109 * seed + 1021) & 65535
-        star_y[i] = seed * HEIGHT // 65536
+        y = seed * HEIGHT // 65536
+        star_y[i] = y
+        if i < SMALL_STARS:
+            star_rows.extend((star_x[i], y, art.dawn_edge[y]))
     if DEMO_SEED is not None:
         _start(DEMO_SEED)
 
@@ -315,78 +341,152 @@ def _update_demo(elapsed):
         quit_game()
 
 
+# Reduce the ratio once so a visible coordinate usually fits in a small int.
+_a, _b = HEIGHT, sky.HEIGHT
+while _b:
+    _a, _b = _b, _a % _b
+_PX_NUM, _PX_DEN = HEIGHT // _a, sky.HEIGHT // _a
+
+
 def _px(value):
-    return value // sky.HEIGHT * HEIGHT + value % sky.HEIGHT * HEIGHT // sky.HEIGHT
+    return value * _PX_NUM // _PX_DEN
 
 
-def _stars(camera_px, dawn_left):
-    i = 0
+def _draw_stars(canvas, camera_px, dawn_left):
+    if direct_pixels and draw_small_stars is not None:
+        draw_small_stars(canvas.buf, star_rows, camera_px // 10 % WIDTH, dawn_left,
+                         WIDTH, HEIGHT, art.stars[0].w, STAR_COLOR)
+        i = SMALL_STARS
+    else:
+        i = 0
+    edge = art.dawn_edge
+    small_shift, big_shift = camera_px // 10, camera_px // 4
+    stars = art.stars
     while i < STARS:
-        layer = i >= SMALL_STARS
-        x = (star_x[i] - camera_px // (4 if layer else 10)) % WIDTH
+        big = i >= SMALL_STARS
+        star = stars[big]
+        x = (star_x[i] - (big_shift if big else small_shift)) % WIDTH
         y = star_y[i]
-        star = art.stars[layer]
-        if x - star.w // 2 >= dawn_left + art.dawn_edge[y]:
-            star.draw(x, y, WIDTH, HEIGHT)
+        if x - star.cx >= dawn_left + edge[y]:
+            star.draw(canvas, x, y, direct_blend and big)
         i += 1
 
 
-def _playfield():
-    fraction = world.fraction
-    comet_x = sky.interpolate(world.previous_x, world.x, fraction)
-    comet_y = sky.interpolate(world.previous_y, world.y, fraction)
-    camera = comet_x - ANCHOR * sky.HEIGHT // HEIGHT
+def _draw_dawn(canvas, front):
     dawn = art.dawn
-    front = _px(sky.interpolate(world.previous_dawn, world.dawn, fraction) - camera)
-    if front > 0:
-        dawn_solid.w = min(WIDTH, front)
-        screen.draw.filled_rect(dawn_solid, DAWN_COLOR)
-    dawn.draw(front + dawn.w // 2, HEIGHT // 2, WIDTH, HEIGHT)
-    _stars(_px(camera), front)
+    if front <= -dawn.w:
+        return
+    if direct_pixels:
+        if front > 0:
+            canvas.fb.fill_rect(0, 0, min(WIDTH, front), HEIGHT, DAWN_565)
+        canvas.fb.blit(art.dawn_fb, front, 0)
+    else:
+        if front > 0:
+            canvas.fill_rect(0, 0, min(WIDTH, front), HEIGHT, DAWN_COLOR)
+        dawn.draw(canvas, front + dawn.cx, HEIGHT // 2, False)
 
+
+def _draw_planet(canvas, planet, x, y, camera, fraction):
+    spent = art.planet[planet.kind].draw(canvas, x, y, direct_blend)
+    if planet.moon_rate:
+        moon_x = sky.interpolate(planet.previous_moon_x, planet.moon_x, fraction)
+        moon_y = sky.interpolate(planet.previous_moon_y, planet.moon_y, fraction)
+        spent += art.moon.draw(canvas, _px(moon_x - camera), _px(moon_y), direct_blend)
+    return spent
+
+
+def _draw_captures(canvas, camera, fraction):
     budget = 60 - STARS - TAIL - 3
-    canvas = screen.canvas
+    right = camera + FIELD
     for planet in world.planets:
-        if planet.index < 0 or not camera - planet.ring <= planet.x <= camera + FIELD + planet.ring:
+        if planet.index < 0:
             continue
-        x, y = _px(planet.x - camera), _px(planet.y)
-        hot = world.in_ring(planet)
-        ring_px = _px(planet.ring)
-        draw_ring(canvas, x, y, ring_px, hot)
-        budget -= art.planet[planet.kind].draw(x, y, WIDTH, HEIGHT)
-        if planet.moon_rate:
-            moon_x = sky.interpolate(planet.previous_moon_x, planet.moon_x, fraction)
-            moon_y = sky.interpolate(planet.previous_moon_y, planet.moon_y, fraction)
-            budget -= art.moon.draw(_px(moon_x - camera), _px(moon_y), WIDTH, HEIGHT)
+        planet_x, ring = planet.x, planet.ring
+        if not camera - ring <= planet_x <= right + ring:
+            continue
+        x, y = _px(planet_x - camera), _px(planet.y)
+        ring_px = _px(ring)
+        draw_ring(canvas, x, y, ring_px, world.in_ring(planet))
+        budget -= _draw_planet(canvas, planet, x, y, camera, fraction)
         if planet.index == 0 and world.chain == 0 and hint_left:
-            hold_label.draw(x, y + ring_px + SMALL, 1)
+            _draw_labels(canvas, x, y + ring_px + SMALL)
+    return budget
+
+
+def _draw_motes(canvas, camera, budget):
     budget = min(16, budget)
+    right = camera + FIELD + 8 * UNIT
+    twinkle = world.twinkle // 10
+    pictures = art.motes
+    blend = direct_blend
     for planet in world.planets:
-        if planet.index < 0 or not camera - planet.ring <= planet.x <= camera + FIELD + 8 * UNIT:
-            continue
+        if budget <= 0:
+            break
         i = planet.index
+        if i < 0 or not camera - planet.ring <= planet.x <= right:
+            continue
+        i += twinkle
         for mote in planet.motes:
             if budget > 0 and mote.live:
-                pic = art.motes[((world.twinkle // 10 + i) & 2) != 0]
-                budget -= pic.draw(_px(mote.x - camera), _px(mote.y), WIDTH, HEIGHT)
+                budget -= pictures[(i & 2) != 0].draw(canvas, _px(mote.x - camera), _px(mote.y), blend)
             i += 1
 
+
+def _draw_aim(canvas, comet_y):
     dots = world.aim(aim_x, aim_y)
     i = 0
     while i < dots:
         x = ANCHOR + _px(aim_x[i] - world.x)
         y = _px(comet_y + aim_y[i] - world.y)
         if 0 <= x < WIDTH and 0 <= y < HEIGHT:
-            canvas.fill_rect(x - AIM_SIZE // 2, y - AIM_SIZE // 2, AIM_SIZE, AIM_SIZE, AIM_COLOR)
+            x -= AIM_SIZE // 2
+            y -= AIM_SIZE // 2
+            if direct_pixels:
+                canvas.fb.fill_rect(x, y, AIM_SIZE, AIM_SIZE, AIM_565)
+            else:
+                canvas.fill_rect(x, y, AIM_SIZE, AIM_SIZE, AIM_COLOR)
         i += 1
 
+
+def _draw_tail(canvas, camera):
     remaining = max(0, min(TAIL, (TAIL * world.glow + sky.FULL_GLOW - 1) // sky.FULL_GLOW))
+    tail_x, tail_y = world.tail_x, world.tail_y
+    index = world.tail_index
+    pictures = art.tail
+    blend = direct_blend
     while remaining:
-        i = (world.tail_index - remaining) % TAIL
-        pic = art.tail[min(2, (remaining - 1) // 3)]
-        pic.draw(_px(world.tail_x[i] - camera), _px(world.tail_y[i]), WIDTH, HEIGHT)
+        i = (index - remaining) % TAIL
+        pic = pictures[(remaining - 1) // 3]
+        pic.draw(canvas, _px(tail_x[i] - camera), _px(tail_y[i]), blend)
         remaining -= 1
-    art.comet[heading(world.vx, world.vy)].draw(ANCHOR, _px(comet_y), WIDTH, HEIGHT)
+
+
+def _draw_comet(canvas, comet_y):
+    art.comet[heading(world.vx, world.vy)].draw(canvas, ANCHOR, _px(comet_y), direct_blend)
+
+
+def _draw_labels(canvas, hold_x=None, hold_y=0):
+    if hold_x is not None:
+        hold_label.draw(canvas, hold_x, hold_y, 1)
+    else:
+        score_label.draw(canvas, MARGIN, HUD_H // 2)
+        chain_label.draw(canvas, WIDTH - MARGIN, HUD_H // 2, 2)
+
+
+def _playfield(canvas):
+    fraction = world.fraction
+    comet_x = sky.interpolate(world.previous_x, world.x, fraction)
+    comet_y = sky.interpolate(world.previous_y, world.y, fraction)
+    camera = comet_x - ANCHOR_WORLD
+    front = _px(sky.interpolate(world.previous_dawn, world.dawn, fraction) - camera)
+    _draw_dawn(canvas, front)
+    _draw_stars(canvas, _px(camera), front)
+    budget = _draw_captures(canvas, camera, fraction)
+    _draw_motes(canvas, camera, budget)
+    _draw_aim(canvas, comet_y)
+    _draw_tail(canvas, camera)
+    _draw_comet(canvas, comet_y)
+    _draw_labels(canvas)
 
 
 def draw():
@@ -395,20 +495,24 @@ def draw():
         _prepare()
     if DEMO_SEED is not None:
         frames += 1
-    screen.fill(SKY)
+    canvas = screen.canvas
+    if direct_pixels:
+        # The runner rebinds the back buffer after every panel flip.
+        canvas.covered()
+        canvas.fb.fill_rect(0, 0, WIDTH, HEIGHT, SKY_565)
+    else:
+        canvas.clear(SKY)
     if state == PLAY:
-        _playfield()
-        score_label.draw(MARGIN, HUD_H // 2)
-        chain_label.draw(WIDTH - MARGIN, HUD_H // 2, 2)
+        _playfield(canvas)
     elif state == TITLE_SCREEN:
-        _stars(0, -art.dawn.w - art.stars[1].w)
-        art.title.draw(WIDTH // 2, HEIGHT * 35 // 100, WIDTH, HEIGHT)
+        _draw_stars(canvas, 0, -art.dawn.w - art.stars[1].w)
+        art.title.draw(canvas, WIDTH // 2, HEIGHT * 35 // 100, direct_blend)
         screen.draw.text(TAGLINE, center=tag_pos, fontsize=TAG_SIZE, color=MUTED)
         screen.draw.text(best_text, center=best_pos, fontsize=LABEL, color=PALE)
         if not screen_wait:
             screen.draw.text("PRESS TO START", center=press_pos, fontsize=SMALL, color=ACCENT)
     else:
-        _stars(0, -art.dawn.w - art.stars[1].w)
+        _draw_stars(canvas, 0, -art.dawn.w - art.stars[1].w)
         screen.draw.text(REASONS[world.reason], center=title_pos, fontsize=LABEL, color=ACCENT)
         screen.draw.text(score_text, center=moon_pos, fontsize=TITLE_SIZE, color=PALE)
         screen.draw.text(best_text, center=tag_pos, fontsize=LABEL, color=MUTED)
