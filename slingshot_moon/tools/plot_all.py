@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
 """Plot every sound and the theme into tools/shots/audio/.
 
     python slingshot_moon/tools/plot_all.py PLOTTER
@@ -22,6 +25,7 @@ OUT = os.path.join(HERE, "shots", "audio")
 
 
 def main():
+    os.makedirs(OUT, exist_ok=True)
     files = sorted(glob.glob(os.path.join(ROOT, "sounds", "*.wav")))
     files.append(os.path.join(ROOT, "music", "alt", "theme.wav"))
     files.append(os.path.join(ROOT, "music", "alt", "theme_22k_mono.wav"))

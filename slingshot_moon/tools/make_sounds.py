@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
 """Render the Slingshot Moon sound effects into sounds/ (16-bit, 44.1 kHz, stereo).
 
     python slingshot_moon/tools/make_sounds.py

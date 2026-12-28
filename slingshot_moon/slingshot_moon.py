@@ -19,6 +19,7 @@ BASE = (_path.rsplit("/", 1)[0] or "/") if "/" in _path else "."
 if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
+import controls
 import sky
 from pictures import (
     DAWN_COLOR,
@@ -246,7 +247,9 @@ def _finish_run():
         end_labels[1].set(best_text)
         _play(sound[5])
     if sys.implementation.name == "micropython" and storage.path is not None:
-        # Storage.save() calls dict(self), which cannot copy a dict subclass here.
+        # gamekit's Storage.save() calls dict(self), which can't copy a dict subclass on
+        # MicroPython. Fixed in omnipython#1704 after v0.10.0: drop this branch once a gamekit
+        # release carries it.
         with open(storage.path, "w") as file:
             json.dump(dict(storage.items()), file)
     else:
@@ -255,7 +258,7 @@ def _finish_run():
 
 def on_mouse_down(button):
     global buttons
-    if 1 <= button <= 3 or button in (8, 9):
+    if 1 <= button <= 3 or button in (controls.PAD_BUTTON, controls.TOUCH_BUTTON):
         buttons |= 1 << button
 
 

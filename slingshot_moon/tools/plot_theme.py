@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
 """Draw the theme's shape and its loop join: tools/shots/audio/theme_sections.png and theme_join.png.
 
 The sections plot shows each bar's level and the share of the sound on each of the twelve
@@ -40,6 +43,7 @@ def chroma(m, rate, hop):
 
 
 def main():
+    os.makedirs(OUT, exist_ok=True)
     path = os.path.join(ROOT, "music", "alt", "theme.wav")
     x, rate = sf.read(path, always_2d=True)
     m = x.mean(axis=1)

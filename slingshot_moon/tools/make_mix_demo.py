@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
 """Mix 20 s of the theme with a plausible run of effects into tools/shots/audio/mix_demo.wav.
 
 It is the delivered files mixed the way gamekit's mixer adds them (a sum of 16-bit samples,

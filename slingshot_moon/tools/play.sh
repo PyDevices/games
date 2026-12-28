@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
 # Play Slingshot Moon in a desktop window: OMNIPYTHON=<checkout> tools/play.sh [WIDTHxHEIGHT]
 set -euo pipefail
 : "${OMNIPYTHON:?set OMNIPYTHON to a checkout of OmniPython}"

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
 """Shared helpers for the Slingshot Moon audio scripts: notes, WAV files, stems.
 
 The scripts render offline with the PyDevices audio libraries (audioinstruments,

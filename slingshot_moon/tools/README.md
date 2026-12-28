@@ -1,8 +1,15 @@
 # Audio tools
 
-Everything in `sounds/` and `music/alt/` is rendered by these scripts, which write the same bytes
-every time. `music/theme.ogg`, the copy the game plays, is `music/alt/theme.wav` encoded as Ogg
-Vorbis at 160 kb/s. Run them with a CPython that has numpy, scipy, soundfile and the PyDevices audio
+Everything in `sounds/` is rendered by these scripts, which write the same bytes every time.
+`make_music.py` writes the theme into `music/alt/`, which git ignores; `music/theme.ogg`, the copy
+the game plays, is that file encoded as Ogg Vorbis:
+
+```sh
+ffmpeg -i music/alt/theme.wav -c:a libvorbis -b:a 160k music/theme.ogg
+```
+
+`check_audio.py`, `make_mix_demo.py` and the plots read `music/alt/`, so run `make_music.py`
+first. Their output, and `contact_sheet.py`'s, goes to `tools/shots/`, which git also ignores. Run them with a CPython that has numpy, scipy, soundfile and the PyDevices audio
 libraries installed.
 
 | Script | Does |

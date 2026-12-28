@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
 """Check every delivered audio file against what gamekit and the design need.
 
     python slingshot_moon/tools/check_audio.py

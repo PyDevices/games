@@ -4,3 +4,5 @@ __pycache__/
 .venv*/
 
 slingshot_moon.json
+slingshot_moon/music/alt/
+slingshot_moon/tools/shots/

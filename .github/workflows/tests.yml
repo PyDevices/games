@@ -1,0 +1,48 @@
+name: Tests
+
+# Each game's tests, on CPython and on omnipython's unix MicroPython.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # The omnipython release whose unix MicroPython runs the MicroPython half.
+  OMNIPYTHON_INTERPRETERS: v0.10.0
+
+jobs:
+  slingshot-moon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: CPython
+        run: |
+          python -m pip install pytest
+          python -m pytest -q slingshot_moon/tests
+
+      - name: Unix MicroPython from omnipython ${{ env.OMNIPYTHON_INTERPRETERS }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mp" && cd "$RUNNER_TEMP/mp"
+          gh release download "$OMNIPYTHON_INTERPRETERS" -R PyDevices/omnipython -p micropython -p interpreters.json --clobber
+          want=$(jq -r '.files.micropython.sha256' interpreters.json)
+          echo "$want  micropython" | sha256sum -c -
+          chmod +x micropython
+
+      - name: MicroPython
+        working-directory: slingshot_moon
+        run: timeout 120 "$RUNNER_TEMP/mp/micropython" tests/run_micropython.py

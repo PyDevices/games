@@ -6,8 +6,8 @@
 import inputevents as ev
 from gamekit import keys
 
-_PAD_BUTTON = 8
-_TOUCH_BUTTON = 9
+PAD_BUTTON = 8
+TOUCH_BUTTON = 9
 _POS = (0, 0)
 
 
@@ -41,7 +41,7 @@ class ButtonEvents:
                         self.fingers.discard(event.finger_id)
                     held = self.board_touch or bool(self.fingers)
                     if held != was_held:
-                        out.append(_button(held, _TOUCH_BUTTON))
+                        out.append(_button(held, TOUCH_BUTTON))
                 elif kind in (ev.JOYBUTTONDOWN, ev.JOYBUTTONUP):
                     if event.button == 0:
                         was_held = bool(self.pads)
@@ -50,7 +50,7 @@ class ButtonEvents:
                         else:
                             self.pads.discard(event.instance_id)
                         if bool(self.pads) != was_held:
-                            out.append(_button(bool(self.pads), _PAD_BUTTON))
+                            out.append(_button(bool(self.pads), PAD_BUTTON))
                 else:
                     out.append(event)
         if self.touch_read is not None:
@@ -60,5 +60,5 @@ class ButtonEvents:
                 if not self.fingers:
                     if out is None:
                         out = []
-                    out.append(_button(held, _TOUCH_BUTTON))
+                    out.append(_button(held, TOUCH_BUTTON))
         return out

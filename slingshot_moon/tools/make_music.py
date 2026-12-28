@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
 """Render music/alt/theme.wav, the Slingshot Moon theme, and its reduced copy.
 
     python slingshot_moon/tools/make_music.py
