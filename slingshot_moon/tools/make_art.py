@@ -293,7 +293,7 @@ def ice():
         s += '<path d="%s" fill="none" stroke="#2a5aa8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.55"/>' % d
         s += '<path d="%s" fill="none" stroke="#ffffff" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.8" transform="translate(-0.9 -0.9)"/>' % d
     for x, y, r in ((38, 36, 2.6), (64, 62, 2.2), (30, 58, 1.8)):
-        d4, t4 = star4(x, y, r, r * .16)
+        d4, _ = star4(x, y, r, r * .16)
         s += '<path d="%s" fill="#ffffff"/>' % d4
     planet("planet_ice", "ic", ("#8cc0ea", "#e6f6ff", "#5d8fd0", "#26367a"), ("", s), "#bfe8ff", spec=0.7, rim=("#ffffff", "#8ab0ff"), shadow="#1a1a5a")
 
@@ -449,7 +449,6 @@ def dawn():
     pts = []
     for yy in range(0, 481, 6):
         pts.append((124 + 16 * math.sin(yy / 41.0 + 0.6) + 7 * math.sin(yy / 13.0 + 1.3) - yy * 0.012, yy))
-    edge = "M160 0L%s%sL160 480Z" % (f(pts[0][0]), "".join("L%s %s" % (f(x), f(y)) for x, y in pts[1:]).join(["L" + f(pts[0][1]) + " " if False else "", ""]))
     edge = "M160 0L" + "L".join("%s %s" % (f(x), f(y)) for x, y in pts) + "L160 480Z"
     rim = "M" + "L".join("%s %s" % (f(x - 1.4), f(y)) for x, y in pts)
     defs += lgrad("de", 90, 0, 150, 0, [(0, "#ffe6c0", 0), (1, "#ffe6c0", .9)])
@@ -499,19 +498,15 @@ def title():
     """Chunky arcade lettering: each letter tipped a little, a stepped shadow, a hard-edged two-tone face."""
     word = ["S", "l", "i", "n", "g", "s", "h", "o", "t", " ", "M", "o", "o", "n"]
     tips = {"S": (-4, 0), "l": (3, -2), "i": (-3, 1), "n": (3, 0), "g": (-3, 2), "s": (4, -1), "h": (-2, 0), "o": (3, 1), "t": (-4, 0),
-            "M": (-3, -2), "n2": (3, 1)}
+            "M": (-3, -2)}
     gap, x = 10.0, 14.0
-    letters, count = [], 0
+    letters = []
     for ch in word:
         if ch == " ":
             x += 22
             continue
         w, ps, extra = GLYPHS[ch]
         rot, dy = tips.get(ch, (0, 0))
-        if ch == "o" and count == 11:
-            rot, dy = -3, 1
-        if ch == "o":
-            count += 0
         # the shift is baked into the numbers, not left to a transform: svgio ignores an element's transform
         # when it places a gradient, so a shifted letter would take its colours from the wrong place
         oy = 14 + dy
@@ -525,7 +520,7 @@ def title():
     # the first "o" of Moon carries a ring
     moon_o = [lt for lt in letters if lt[6] == "o"][1]
 
-    def tf(lt, extra=""):
+    def tf(lt):
         x0, w, rot, dy, *_ = lt
         return ' transform="rotate(%s %s %s)"' % (f(rot), f(x0 + w / 2), f(14 + dy + 50))
 

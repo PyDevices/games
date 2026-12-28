@@ -181,7 +181,7 @@ def main():
     print(table)
 
 
-# What the game's budget allows: partly transparent pixels per picture at 800x480 (the Manager's targets).
+# What the game's budget allows: partly transparent pixels per picture at 800x480 (the budget's targets).
 TARGETS = {
     "planet_giant": 1500, "planet_rock": 1500, "planet_ringed": 1500, "planet_ocean": 1500, "planet_lava": 1500, "planet_ice": 1500,
     "moon": 300, "comet": 400, "tail": 80, "mote_1": 80, "mote_2": 80, "star_small": 30, "star_big": 30, "dawn": 0,

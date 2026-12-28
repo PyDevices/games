@@ -294,7 +294,6 @@ def test_chain_and_score():
     assert run.score == run.furthest * 10 // UNIT + run.dust
 
 
-
 def test_fractional_pose():
     run = Sky(17)
     first = run.planets[0]
@@ -388,6 +387,7 @@ def test_22_6_fps():
 
 def test_15_fps():
     _check_frame_rate(1500)
+
 
 def test_step_heap():
     import gc
