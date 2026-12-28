@@ -1,0 +1,15 @@
+800x480   comet          mean 3.33  max  68  differs>24: 5.6%
+800x480   tail           mean 3.36  max  17  differs>24: 0.0%
+800x480   planet_giant   mean 2.20  max  28  differs>24: 0.0%
+800x480   planet_rock    mean 2.47  max  29  differs>24: 0.0%
+800x480   planet_ringed  mean 2.39  max  66  differs>24: 2.2%
+800x480   planet_ocean   mean 2.54  max  47  differs>24: 0.3%
+800x480   planet_lava    mean 3.42  max  46  differs>24: 1.0%
+800x480   planet_ice     mean 2.82  max  28  differs>24: 0.1%
+800x480   moon           mean 2.62  max  20  differs>24: 0.0%
+800x480   mote_1         mean 4.90  max  22  differs>24: 0.0%
+800x480   mote_2         mean 6.81  max  29  differs>24: 2.8%
+800x480   star_small     mean 15.33  max  18  differs>24: 0.0%
+800x480   star_big       mean 6.33  max  20  differs>24: 0.0%
+800x480   title          mean 4.55  max 140  differs>24: 7.8%
+800x480   dawn           mean 4.87  max  40  differs>24: 5.1%
