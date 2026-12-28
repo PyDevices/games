@@ -12,6 +12,7 @@ if sys.implementation.name == "cpython":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import sky
+from records import record_end
 from sky import UNIT, Sky
 
 
@@ -50,6 +51,21 @@ def test_release():
     assert run.vx == vx and run.vy == vy and run.glow < sky.FULL_GLOW
 
 
+def test_aim():
+    xs, ys = [0] * 6, [0] * 6
+    for turn in (-1, 1):
+        run, _ = caught(turn)
+        assert run.aim(xs, ys) == 0
+        run.step(1, True)
+        assert run.aim(xs, ys) == 6
+        for i in range(6):
+            ticks = 7 + i * 5
+            assert xs[i] - run.x == run.vx * ticks
+            assert ys[i] - run.y == run.vy * ticks
+        run.step(7, False)
+        assert run.x == xs[0] and run.y == ys[0] and run.aim(xs, ys) == 0
+
+
 def segment_distance2(px, py, x, y, dx, dy):
     fraction = ((px - x) * dx + (py - y) * dy) / (dx * dx + dy * dy)
     fraction = max(0.0, min(fraction, 1.0))
@@ -70,14 +86,14 @@ def test_layout():
             dx, dy = planet.x - previous.x, planet.y - previous.y
             length = sqrt(dx * dx + dy * dy)
             assert length > planet.ring + previous.ring, "overlapping neighbours"
+            clear = planet.ring + previous.ring + sky.RING_CLEARANCE
+            assert length > clear, "missing clearance between rings"
             if planet.index >= 3:
                 minimum, maximum = (3.839, 6) if planet.index < 40 else (4.799, 7.8)
                 assert dx / UNIT >= minimum
-                clear = planet.ring + previous.ring + sky.RING_CLEARANCE
-                assert length > clear, "missing clearance between rings"
                 if dx / UNIT > maximum:
-                    # A wider gap must be needed to give the pair its clearance.
-                    assert (dx - 1) ** 2 + dy * dy <= clear * clear
+                    # Outward rounding keeps the large pairs in small integers.
+                    assert (dx - 5) ** 2 + dy * dy <= clear * clear
                     widened += 1
             sx = previous.x + dx * previous.ring / length
             sy = previous.y + dy * previous.ring / length
@@ -106,10 +122,54 @@ def test_six_kinds():
         planet = run.last
         body = (170, 95, 110, 120, 80, 100)[planet.kind]
         assert abs(100 * planet.radius - body * UNIT) <= 50
-        assert planet.ring == UNIT + 8 * planet.radius // 5
+        assert planet.ring >= UNIT + 8 * planet.radius // 5
         seen |= 1 << planet.kind
         run.fill(planet.x + 1)
     assert seen == 0b111111
+
+
+def test_early_ring_ramp():
+    run = Sky(17, ahead=0)
+    previous = UNIT
+    for i in range(30):
+        planet = run.last
+        bonus = planet.ring - (UNIT + 8 * planet.radius // 5)
+        if i < 12:
+            assert bonus == 2 * UNIT // 5
+        elif i < 24:
+            assert 0 < bonus < previous
+        else:
+            assert bonus == 0
+        previous = bonus
+        run.fill(planet.x + 1)
+
+
+def test_forgiving_planet_hit():
+    for held in (False, True):
+        for margin in (-24, 24):
+            run = Sky(17)
+            planet = run.planets[0]
+            hit = 85 * planet.radius // 100 + sky.COMET_RADIUS
+            run.x = planet.x - hit - margin - (0 if held else run.vx)
+            run.y = planet.y
+            if held:
+                run.vx, run.vy = 0, sky.SPEED
+            run.step(1, held)
+            assert run.reason == (sky.PLANET if margin < 0 else 0)
+            assert bool(run.orbit) == (held and margin > 0)
+
+
+def test_forgiving_moon_hit():
+    for margin in (-16, 16):
+        run = Sky(17)
+        planet = run.planets[0]
+        planet.moon_rate = 1
+        planet.move_moon()
+        hit = 85 * sky.MOON_RADIUS // 100 + sky.COMET_RADIUS
+        run.x = planet.moon_x + hit + margin - run.vx
+        run.y = planet.moon_y
+        run.step(1, False)
+        assert run.reason == (sky.MOON if margin < 0 else 0)
 
 
 def test_ringed_decoration():
@@ -118,7 +178,7 @@ def test_ringed_decoration():
     assert planet.kind == sky.RINGED
     # Fly inside the decorative rings, then just inside the solid hit radius.
     for margin, reason in ((UNIT // 5, 0), (-1, sky.PLANET)):
-        run.x = planet.x - planet.radius - sky.COMET_RADIUS - run.vx - margin
+        run.x = planet.x - (85 * planet.radius // 100 + sky.COMET_RADIUS) - run.vx - margin
         run.y = planet.y
         run.step(1, False)
         assert run.reason == reason
@@ -180,6 +240,40 @@ def test_dawn():
     assert run.reason == sky.DAWN
 
 
+def test_glow_duration():
+    run = Sky(17)
+    assert run.glow == 420
+    run.vx = 0
+    run.dawn = -100 * UNIT
+    run.step(419, False)
+    assert run.glow == 1 and not run.reason
+    run.step(1, False)
+    assert run.glow == 0 and run.reason == sky.FIZZLE
+
+
+def test_dawn_acceleration():
+    for distance, speed in ((0, 58), (20, 68), (100, 109), (1000, 218)):
+        run = Sky(17)
+        start = run.dawn
+        assert start == -16 * UNIT // 10
+        run.furthest = distance * UNIT
+        run.step(1, False)
+        assert run.dawn - start == speed
+
+
+def test_end_tally():
+    saved = {"best": 341, "still_here": True}
+    assert not record_end(saved, 0, 900)
+    for reason in (sky.PLANET, sky.MOON, sky.EDGE, sky.FIZZLE, sky.DAWN):
+        assert not record_end(saved, reason, 100)
+    assert record_end(saved, sky.EDGE, 342)
+    assert not record_end(saved, sky.EDGE, 342)
+    assert saved == {
+        "best": 342, "still_here": True,
+        "ends": {"planet": 1, "moon": 1, "edge": 3, "fizzle": 1, "dawn": 1},
+    }
+
+
 def test_chain_and_score():
     run = Sky(17)
     for index, chain in ((0, 1), (1, 2), (0, 1)):
@@ -207,6 +301,7 @@ def test_step_heap():
     run = Sky(17, ahead=12 * UNIT)
     before = after = catches = releases = furthest = 0
     dt = 1
+    xs, ys = [0] * 6, [0] * 6
     gc.collect()
     gc.disable()
     try:
@@ -217,6 +312,7 @@ def test_step_heap():
                 furthest = max(furthest, run.count)
                 run.reset(17)
             run.step(dt, run.demo_held())
+            run.aim(xs, ys)
             catches += bool(run.events & sky.CATCH)
             releases += bool(run.events & sky.RELEASE)
             remaining -= 1
@@ -229,7 +325,8 @@ def test_step_heap():
 
 
 CHECKS = (
-    test_orbit, test_release, test_layout, test_six_kinds, test_ringed_decoration,
-    test_seed, test_planet, test_moon,
-    test_edge, test_fizzle, test_dawn, test_chain_and_score, test_step_heap,
+    test_orbit, test_release, test_aim, test_layout, test_six_kinds, test_early_ring_ramp,
+    test_ringed_decoration, test_forgiving_planet_hit, test_forgiving_moon_hit,
+    test_seed, test_planet, test_moon, test_edge, test_fizzle, test_dawn,
+    test_glow_duration, test_dawn_acceleration, test_end_tally, test_chain_and_score, test_step_heap,
 )

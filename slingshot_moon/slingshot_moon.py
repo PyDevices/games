@@ -18,7 +18,8 @@ if BASE not in sys.path:
     sys.path.insert(0, BASE)
 
 import sky
-from pictures import DAWN_COLOR, SKY, Pictures, heading
+from pictures import DAWN_COLOR, SKY, Label, Pictures, draw_ring, heading
+from records import record_end
 
 board_config = None
 if sys.platform not in ("win32", "linux", "darwin", "android", "emscripten", "webassembly"):
@@ -56,8 +57,9 @@ UNIT = sky.UNIT
 ANCHOR = min(WIDTH * 6 // 25, HEIGHT * 11 // 60)
 FIELD = WIDTH * sky.HEIGHT // HEIGHT
 _AHEAD = max(8 * UNIT, (WIDTH - ANCHOR) * sky.HEIGHT // HEIGHT + 2 * UNIT)
-TAIL = 12
-STARS = 44
+TAIL = 8
+STARS = 24
+SMALL_STARS = 18
 PALE = "#ffe9c1"
 MUTED = "#b7bfdd"
 ACCENT = "#f0a18c"
@@ -73,12 +75,15 @@ best_text = "BEST 0"
 score_text = "SCORE 0"
 chain_text = ""
 new_best = False
+score_label = chain_label = hold_label = None
 warning = False
 tail_x = [0] * TAIL
 tail_y = [0] * TAIL
 tail_index = tick = 0
 star_x = [0] * STARS
 star_y = [0] * STARS
+aim_x = [0] * sky.AIM_DOTS
+aim_y = [0] * sky.AIM_DOTS
 frames = demo_start = demo_best = 0
 effects = ()
 mote_notes = ()
@@ -92,21 +97,25 @@ TAG_SIZE = min(SMALL, max(8, (WIDTH - 12) // len(TAGLINE)))
 TITLE_SIZE = max(8, min(HEIGHT // 11, (WIDTH - 8) // 10))
 MARGIN = max(8, HEIGHT // 34)
 HUD_H = LABEL + 2 * MARGIN
-score_pos = (MARGIN, HUD_H // 2)
-chain_pos = (WIDTH - MARGIN, HUD_H // 2)
+AIM_SIZE = max(2, HEIGHT // 160)
+AIM_COLOR = (250, 218, 163)
 title_pos = (WIDTH // 2, HEIGHT * 29 // 100)
 dawn_solid = Rect(0, 0, 0, HEIGHT)
 moon_pos = (WIDTH // 2, HEIGHT * 42 // 100)
 tag_pos = (WIDTH // 2, HEIGHT * 56 // 100)
 best_pos = (WIDTH // 2, HEIGHT * 66 // 100)
 press_pos = (WIDTH // 2, HEIGHT * 79 // 100)
-hold_pos = [0, 0]
 REASONS = ("", "PLANET IMPACT", "MOON IMPACT", "LEFT THE SKY", "OUT OF GLOW", "CAUGHT BY DAWN")
 
 
 def _prepare():
-    global art, best, best_text, effects, mote_notes, sound
+    global art, best, best_text, effects, mote_notes, sound, score_label, chain_label, hold_label
     art = Pictures(BASE, WIDTH, HEIGHT)
+    score_label, chain_label = Label(BASE, LABEL, PALE), Label(BASE, LABEL, ACCENT)
+    hold_label = Label(BASE, SMALL, PALE)
+    score_label.set(score_text)
+    chain_label.set(chain_text)
+    hold_label.set("HOLD")
     best = storage.get("best", 0)
     best_text = "BEST %d" % best
     effects = tuple(getattr(sounds, "catch_%d" % n, None) for n in range(1, 9))
@@ -139,7 +148,7 @@ def _start(seed):
     world.reset(seed)
     i = 0
     while i < TAIL:
-        tail_x[i] = world.x - (TAIL - i) * world.vx
+        tail_x[i] = world.x - (TAIL - i) * 2 * world.vx
         tail_y[i] = world.y
         i += 1
     tail_index = tick = 0
@@ -153,9 +162,11 @@ def _read_score():
     if score != world.score:
         score = world.score
         score_text = "SCORE %d" % score
+        score_label.set(score_text)
     if chain != world.chain:
         chain = world.chain
         chain_text = "CHAIN x%d" % chain if chain > 1 else ""
+        chain_label.set(chain_text)
 
 
 def _finish_run():
@@ -163,19 +174,17 @@ def _finish_run():
     state = END
     reason = world.reason
     _play(sound[4] if reason == sky.FIZZLE else sound[3] if reason == sky.DAWN else sound[2])
-    if score > best:
+    new_best = record_end(storage, reason, score)
+    if new_best:
         best = score
         best_text = "BEST %d" % best
-        new_best = True
-        storage["best"] = best
-        if sys.implementation.name == "micropython" and storage.path is not None:
-            # Storage.save() calls dict(self), which cannot copy a dict subclass here.
-            saved = dict(storage.items())
-            with open(storage.path, "w") as file:
-                json.dump(saved, file)
-        else:
-            storage.save()
         _play(sound[5])
+    if sys.implementation.name == "micropython" and storage.path is not None:
+        # Storage.save() calls dict(self), which cannot copy a dict subclass here.
+        with open(storage.path, "w") as file:
+            json.dump(dict(storage.items()), file)
+    else:
+        storage.save()
 
 
 def on_mouse_down(button):
@@ -220,8 +229,9 @@ def update():
 
     world.step(1, held)
     tick = (tick + 1) & 32767
-    tail_x[tail_index], tail_y[tail_index] = world.x, world.y
-    tail_index = (tail_index + 1) % TAIL
+    if not tick & 1:
+        tail_x[tail_index], tail_y[tail_index] = world.x, world.y
+        tail_index = (tail_index + 1) % TAIL
     _read_score()
     events = world.events
     if events & sky.CATCH:
@@ -248,12 +258,15 @@ def _px(value):
     return value // sky.HEIGHT * HEIGHT + value % sky.HEIGHT * HEIGHT // sky.HEIGHT
 
 
-def _stars(camera_px):
+def _stars(camera_px, dawn_left):
     i = 0
     while i < STARS:
-        layer = i >= 32
+        layer = i >= SMALL_STARS
         x = (star_x[i] - camera_px // (4 if layer else 10)) % WIDTH
-        art.stars[layer].draw(x, star_y[i], WIDTH, HEIGHT)
+        y = star_y[i]
+        star = art.stars[layer]
+        if x - star.w // 2 >= dawn_left + art.dawn_edge[y]:
+            star.draw(x, y, WIDTH, HEIGHT)
         i += 1
 
 
@@ -265,35 +278,46 @@ def _playfield():
         dawn_solid.w = min(WIDTH, front)
         screen.draw.filled_rect(dawn_solid, DAWN_COLOR)
     dawn.draw(front + dawn.w // 2, HEIGHT // 2, WIDTH, HEIGHT)
-    _stars(_px(camera))
+    _stars(_px(camera), front)
 
-    budget = 100 - STARS - TAIL - 6
+    budget = 60 - STARS - TAIL - 3
+    canvas = screen.canvas
     for planet in world.planets:
         if planet.index < 0 or not camera - planet.ring <= planet.x <= camera + FIELD + planet.ring:
             continue
         x, y = _px(planet.x - camera), _px(planet.y)
         hot = world.in_ring(planet)
-        art.rings[planet.kind].draw(x, y, hot, WIDTH, HEIGHT)
+        ring_px = _px(planet.ring)
+        draw_ring(canvas, x, y, ring_px, hot)
         budget -= art.planet[planet.kind].draw(x, y, WIDTH, HEIGHT)
         if planet.moon_rate:
             budget -= art.moon.draw(_px(planet.moon_x - camera), _px(planet.moon_y), WIDTH, HEIGHT)
         if planet.index == 0 and world.chain == 0:
-            hold_pos[0], hold_pos[1] = x, y + _px(planet.ring) + SMALL // 2
-            screen.draw.text("HOLD", midtop=hold_pos, fontsize=SMALL, color=PALE)
+            hold_label.draw(x, y + ring_px + SMALL, 1)
+    budget = min(16, budget)
     for planet in world.planets:
         if planet.index < 0 or not camera - planet.ring <= planet.x <= camera + FIELD + 8 * UNIT:
             continue
         i = planet.index
         for mote in planet.motes:
-            if budget and mote.live:
+            if budget > 0 and mote.live:
                 pic = art.motes[((tick // 10 + i) & 2) != 0]
                 budget -= pic.draw(_px(mote.x - camera), _px(mote.y), WIDTH, HEIGHT)
             i += 1
 
+    dots = world.aim(aim_x, aim_y)
+    i = 0
+    while i < dots:
+        x = _px(aim_x[i] - camera)
+        y = _px(aim_y[i])
+        if 0 <= x < WIDTH and 0 <= y < HEIGHT:
+            canvas.fill_rect(x - AIM_SIZE // 2, y - AIM_SIZE // 2, AIM_SIZE, AIM_SIZE, AIM_COLOR)
+        i += 1
+
     remaining = max(0, min(TAIL, (TAIL * world.glow + sky.FULL_GLOW - 1) // sky.FULL_GLOW))
     while remaining:
         i = (tail_index - remaining) % TAIL
-        pic = art.tail[min(2, (remaining - 1) // 4)]
+        pic = art.tail[min(2, (remaining - 1) // 3)]
         pic.draw(_px(tail_x[i] - camera), _px(tail_y[i]), WIDTH, HEIGHT)
         remaining -= 1
     art.comet[heading(world.vx, world.vy)].draw(ANCHOR, _px(world.y), WIDTH, HEIGHT)
@@ -308,16 +332,16 @@ def draw():
     screen.fill(SKY)
     if state == PLAY:
         _playfield()
-        screen.draw.text(score_text, midleft=score_pos, fontsize=LABEL, color=PALE, shadow=(1, 1), scolor=SKY)
-        screen.draw.text(chain_text, midright=chain_pos, fontsize=LABEL, color=ACCENT, shadow=(1, 1), scolor=SKY)
+        score_label.draw(MARGIN, HUD_H // 2)
+        chain_label.draw(WIDTH - MARGIN, HUD_H // 2, 2)
     elif state == TITLE_SCREEN:
-        _stars(0)
+        _stars(0, -art.dawn.w - art.stars[1].w)
         art.title.draw(WIDTH // 2, HEIGHT * 35 // 100, WIDTH, HEIGHT)
         screen.draw.text(TAGLINE, center=tag_pos, fontsize=TAG_SIZE, color=MUTED)
         screen.draw.text(best_text, center=best_pos, fontsize=LABEL, color=PALE)
         screen.draw.text("PRESS TO START", center=press_pos, fontsize=SMALL, color=ACCENT)
     else:
-        _stars(0)
+        _stars(0, -art.dawn.w - art.stars[1].w)
         screen.draw.text(REASONS[world.reason], center=title_pos, fontsize=LABEL, color=ACCENT)
         screen.draw.text(score_text, center=moon_pos, fontsize=TITLE_SIZE, color=PALE)
         screen.draw.text(best_text, center=tag_pos, fontsize=LABEL, color=MUTED)

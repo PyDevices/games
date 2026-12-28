@@ -16,15 +16,16 @@ RINGS = tuple(UNIT + 8 * radius // 5 for radius in RADII)
 COMET_RADIUS = 35 * UNIT // 100
 MOON_RADIUS = 41 * UNIT // 100
 SPEED = 328
-FULL_GLOW = 300
+FULL_GLOW = 7 * 60
 PLANETS = 10
 TUTORIAL = (
     (44 * UNIT // 10, 77 * UNIT // 10, RINGED),
-    (104 * UNIT // 10, 44 * UNIT // 10, GIANT),
-    (156 * UNIT // 10, 82 * UNIT // 10, ROCK),
+    (111 * UNIT // 10, 44 * UNIT // 10, GIANT),
+    (173 * UNIT // 10, 82 * UNIT // 10, ROCK),
 )
 RING_CLEARANCE = 12 * UNIT // 100
 MAX_RING = max(RINGS)
+EARLY_RING_BONUS = 2 * UNIT // 5
 MIN_GAP = MAX_RING + RING_CLEARANCE
 WIDE_MIN_GAP = 48 * UNIT // 10
 MAX_GAP = 6 * UNIT
@@ -32,10 +33,19 @@ WIDE_MAX_GAP = 78 * UNIT // 10
 DEMO_CLEARANCE = COMET_RADIUS + UNIT // 8
 CATCH, RELEASE, MOTE = 1, 2, 4
 PLANET, MOON, EDGE, FIZZLE, DAWN = 1, 2, 3, 4, 5
+AIM_DOTS = 6
 
 # A 16-bit phase covers a full turn. Keep one quadrant and interpolate between samples.
 _SINE = tuple(round(UNIT * sin(i * pi / 512)) for i in range(257))
 _MOTE_ARC = tuple((round(UNIT * cos(a)), round(UNIT * sin(a))) for a in (-0.6, -0.17, 0.26))
+
+
+def ring_bonus(index):
+    return EARLY_RING_BONUS * max(0, min(13, 24 - index)) // 13
+
+
+def hit_radius(body):
+    return 85 * body // 100 + COMET_RADIUS
 
 
 def sine(phase):
@@ -135,9 +145,9 @@ class Sky:
             planet.kind = self._random(len(RADII))
             planet.y = (15 * HEIGHT + 99) // 100 + self._random(7 * HEIGHT // 10)
         planet.radius = RADII[planet.kind]
-        planet.ring = RINGS[planet.kind]
+        planet.ring = RINGS[planet.kind] + ring_bonus(index)
         if index >= len(TUTORIAL):
-            minimum = WIDE_MIN_GAP if index >= 40 else MIN_GAP
+            minimum = WIDE_MIN_GAP if index >= 40 else MIN_GAP + ring_bonus(index - 1)
             maximum = WIDE_MAX_GAP if index >= 40 else MAX_GAP
             gap = minimum + self._random(maximum - minimum)
             # Every centre beyond this pair is at least one maximum ring
@@ -145,7 +155,10 @@ class Sky:
             clear = previous.ring + planet.ring + RING_CLEARANCE
             dy = abs(planet.y - previous.y)
             if dy < clear:
-                gap = max(gap, _sqrt(clear * clear - dy * dy) + 1)
+                # The largest early pairs exceed the 32-bit small-int limit
+                # when squared. Round outward before taking the root.
+                half_clear, half_dy = (clear + 1) // 2, dy // 2
+                gap = max(gap, 2 * _sqrt(half_clear * half_clear - half_dy * half_dy) + 2)
             planet.x = previous.x + gap
         planet.index = index
         planet.visited = 0
@@ -225,7 +238,7 @@ class Sky:
                 ring = planet.ring
                 if abs(dx) <= ring and abs(dy) <= ring:
                     d2 = dx * dx + dy * dy
-                    hit = planet.radius + COMET_RADIUS
+                    hit = hit_radius(planet.radius)
                     if hit * hit < d2 <= ring * ring:
                         self._catch(planet, dx, dy, _sqrt(d2))
                         break
@@ -244,7 +257,7 @@ class Sky:
             self.vy = (dx * self.speed * self.turn + self.radius // 2) // self.radius
 
         self.furthest = max(self.furthest, self.x)
-        self.dawn += min(218, 58 + self.furthest // 4000)
+        self.dawn += min(218, 58 + self.furthest // 8000)
         if self.y < 0 or self.y > HEIGHT:
             self.reason = EDGE
         elif self.x - COMET_RADIUS <= self.dawn:
@@ -260,10 +273,10 @@ class Sky:
                 planet.move_moon()
             if abs(self.x - planet.x) > 2 * MAX_RING + UNIT:
                 continue
-            if self._within(planet.x, planet.y, planet.radius + COMET_RADIUS):
+            if self._within(planet.x, planet.y, hit_radius(planet.radius)):
                 self.reason = PLANET
                 break
-            if planet.moon_rate and self._within(planet.moon_x, planet.moon_y, MOON_RADIUS + COMET_RADIUS):
+            if planet.moon_rate and self._within(planet.moon_x, planet.moon_y, hit_radius(MOON_RADIUS)):
                 self.reason = MOON
                 break
             for mote in planet.motes:
@@ -272,6 +285,18 @@ class Sky:
                     self.dust += 5 * max(1, self.chain)
                     self.events |= MOTE
         self.score = self.furthest // UNIT * 10 + (self.furthest % UNIT) * 10 // UNIT + self.dust
+
+    def aim(self, xs, ys):
+        """Fill the fixed pool with points on the current release tangent."""
+        if self.orbit is None:
+            return 0
+        i = 0
+        while i < AIM_DOTS:
+            ticks = 7 + 5 * i
+            xs[i] = self.x + ticks * self.vx
+            ys[i] = self.y + ticks * self.vy
+            i += 1
+        return AIM_DOTS
 
     def in_ring(self, planet):
         return self._within(planet.x, planet.y, planet.ring)

@@ -11,18 +11,20 @@ to gather stardust and stay ahead of the dawn.
   planet at its current distance, turning the way it was already heading, at
   its current speed.
 - **Let go:** it leaves on the tangent, in a straight line. There is no
-  gravity in free flight, so where you let go is the whole skill.
+  gravity in free flight, so where you let go is the whole skill. Six dots
+  preview the release tangent while you swing.
 - **Stardust** sits in arcs round planets and in lines between them. The lines
   hint at a good release. Each mote scores; each new planet caught without
   touching the same one twice raises the chain multiplier.
 - **The run ends** when the comet hits a planet or a moon, leaves the top or
-  bottom of the sky, runs out of glow, or is caught by the dawn.
-  - *Glow* drains in free flight (about five seconds from full) and refills on
+  bottom of the sky, runs out of glow, or is caught by the dawn. The solid
+  hit radius of a planet or moon is 85% of its painted body radius.
+  - *Glow* drains in free flight (seven seconds from full) and refills on
     a catch. The tail's length shows it.
   - *The dawn* is a band of light that advances from the left, slowly at first
-    and faster with distance. Circling one planet too long lets it catch you.
+    and gains speed with distance. Circling one planet too long lets it catch you.
 - **Score** is distance plus stardust times the chain. The best score is
-  saved with gamekit's `storage`.
+  saved with gamekit's `storage` alongside a tally of how runs ended.
 
 Screens: a title (the name, "Hold to swing. Let go to fly.", the best score),
 play, and an end card (score, best, "new best" when it is) that restarts on a
@@ -36,8 +38,9 @@ Generated as the comet travels, never stored whole.
   ahead in the middle 70% of the sky's height. Pairs with large capture rings
   can need more room. Neighbouring capture rings have a clear straight lane
   between them.
-- The capture ring is the planet's radius times 1.6, plus one unit. It shows
-  as a faint dotted circle, brighter when the comet is inside it.
+- The capture ring is the planet's radius times 1.6, plus one unit. The
+  first dozen rings add another 0.4 units, which tapers to zero by planet 25.
+  It shows as a faint dotted circle, brighter when the comet is inside it.
 - After 20 planets, some carry a moon that circles inside the ring. After 40,
   gaps widen and small fast planets appear.
 - The first three planets are laid out by hand as a tutorial: straight ahead,
@@ -88,7 +91,8 @@ microseconds of Python on top of its pixels (63 to draw, 28 to move). So:
   the partly transparent area on screen under 15,000 pixels (4.5 ms).
 - **The dawn band can't be a gradient to clear**: 160x480 of it would cost
   23 ms. It is drawn already mixed with the sky colour, as an opaque picture,
-  before anything that passes in front of it.
+  before anything that passes in front of it. Stars appear only ahead of
+  its wavy front.
 - Opaque sprite area on screen stays under 60,000 pixels (4 ms): about four
   planets at 800x480.
 - At most 60 Actors on screen (5.5 ms): about 24 stars in two drifting layers,
