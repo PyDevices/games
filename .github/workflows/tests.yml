@@ -37,6 +37,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The interpreter links SDL2 for its desktop display.
+          sudo apt-get update -qq && sudo apt-get install -y -qq libsdl2-2.0-0
           mkdir -p "$RUNNER_TEMP/mp" && cd "$RUNNER_TEMP/mp"
           gh release download "$OMNIPYTHON_INTERPRETERS" -R PyDevices/omnipython -p micropython -p interpreters.json --clobber
           want=$(jq -r '.files.micropython.sha256' interpreters.json)
