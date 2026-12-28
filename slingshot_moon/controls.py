@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 Brad Barnett
+#
+# SPDX-License-Identifier: MIT
+"""Feed anywhere-touch and gamepad A into gamekit's mouse hooks."""
+
+import inputevents as ev
+
+_PAD_BUTTON = 8
+_TOUCH_BUTTON = 9
+_POS = (0, 0)
+
+
+def _button(held, number):
+    kind = ev.MOUSEBUTTONDOWN if held else ev.MOUSEBUTTONUP
+    return ev.Button(kind, _POS, number, False, None)
+
+
+class ButtonEvents:
+    def __init__(self, host_read, touch_read):
+        self.host_read = host_read
+        self.touch_read = touch_read
+        self.board_touch = False
+        self.fingers = set()
+        self.pads = set()
+
+    def __call__(self):
+        batch = self.host_read() if self.host_read is not None else None
+        out = None
+        if batch:
+            out = []
+            for event in batch:
+                kind = event.type
+                if kind in (ev.FINGERDOWN, ev.FINGERUP):
+                    was_held = self.board_touch or bool(self.fingers)
+                    if kind == ev.FINGERDOWN:
+                        self.fingers.add(event.finger_id)
+                    else:
+                        self.fingers.discard(event.finger_id)
+                    held = self.board_touch or bool(self.fingers)
+                    if held != was_held:
+                        out.append(_button(held, _TOUCH_BUTTON))
+                elif kind in (ev.JOYBUTTONDOWN, ev.JOYBUTTONUP):
+                    if event.button == 0:
+                        was_held = bool(self.pads)
+                        if kind == ev.JOYBUTTONDOWN:
+                            self.pads.add(event.instance_id)
+                        else:
+                            self.pads.discard(event.instance_id)
+                        if bool(self.pads) != was_held:
+                            out.append(_button(bool(self.pads), _PAD_BUTTON))
+                else:
+                    out.append(event)
+        if self.touch_read is not None:
+            held = bool(self.touch_read())
+            if held != self.board_touch:
+                self.board_touch = held
+                if not self.fingers:
+                    if out is None:
+                        out = []
+                    out.append(_button(held, _TOUCH_BUTTON))
+        return out
