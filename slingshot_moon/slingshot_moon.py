@@ -81,6 +81,8 @@ star_x = [0] * STARS
 star_y = [0] * STARS
 frames = demo_start = demo_best = 0
 effects = ()
+mote_notes = ()
+mote_note = 0
 sound = ()
 
 LABEL = max(8, HEIGHT // 28)
@@ -103,13 +105,14 @@ REASONS = ("", "PLANET IMPACT", "MOON IMPACT", "LEFT THE SKY", "OUT OF GLOW", "C
 
 
 def _prepare():
-    global art, best, best_text, effects, sound
+    global art, best, best_text, effects, mote_notes, sound
     art = Pictures(BASE, WIDTH, HEIGHT)
     best = storage.get("best", 0)
     best_text = "BEST %d" % best
     effects = tuple(getattr(sounds, "catch_%d" % n, None) for n in range(1, 9))
-    sound = tuple(getattr(sounds, name, None) for name in ("release", "mote", "crash", "dawn", "fizzle", "best"))
-    for effect in effects + sound:
+    mote_notes = tuple(getattr(sounds, "mote_%d" % n, None) for n in range(1, 6))
+    sound = tuple(getattr(sounds, name, None) for name in ("release", "select", "crash", "dawn", "fizzle", "best"))
+    for effect in effects + mote_notes + sound:
         if effect is not None:
             effect.get_length()
     try:
@@ -192,7 +195,7 @@ def on_key_down(key):
 
 
 def update():
-    global was_held, tail_index, tick, warning, demo_start, demo_best
+    global was_held, tail_index, tick, warning, demo_start, demo_best, mote_note
     if art is None:
         _prepare()
     if DEMO_SEED is not None:
@@ -211,6 +214,7 @@ def update():
     was_held = held
     if state != PLAY:
         if pressed:
+            _play(sound[1])
             _start(ticks_ms())
         return
 
@@ -221,11 +225,13 @@ def update():
     _read_score()
     events = world.events
     if events & sky.CATCH:
+        mote_note = 0
         _play(effects[min(8, world.chain) - 1])
     if events & sky.RELEASE:
         _play(sound[0])
     if events & sky.MOTE:
-        _play(sound[1])
+        _play(mote_notes[mote_note])
+        mote_note = (mote_note + 1) % 5
     near_dawn = world.x - world.dawn < 3 * UNIT // 4
     if near_dawn and not warning:
         _play(sound[3])
