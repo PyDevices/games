@@ -4,7 +4,7 @@
 
 """Write Slingshot Moon's pictures to ../images/ as SVG.
 
-    .toolbox/bin/python slingshot_moon/tools/make_art.py
+    python slingshot_moon/tools/make_art.py
 
 svgio (the board's SVG drawer) leaves out clip paths, masks, filters and
 ``<use>``, and mis-places a radial gradient's focal point. So everything here

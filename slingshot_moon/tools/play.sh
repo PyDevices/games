@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Play Slingshot Moon in a desktop window: tools/play.sh [WIDTHxHEIGHT]
+# Play Slingshot Moon in a desktop window: OMNIPYTHON=<checkout> tools/play.sh [WIDTHxHEIGHT]
 set -euo pipefail
+: "${OMNIPYTHON:?set OMNIPYTHON to a checkout of OmniPython}"
 cd "$(dirname "$0")/.."
-stack=$HOME/gh/pydevices/omnipython
+stack=$OMNIPYTHON
 export MICROPYPATH=".:.frozen:$stack/packages/gamekit:$stack/lib"
 export SLINGSHOT_SIZE=${1:-800x480}
-exec "$HOME/bin/micropython" -X heapsize=32M slingshot_moon.py
+exec micropython -X heapsize=32M slingshot_moon.py

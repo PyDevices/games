@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check every delivered audio file against what gamekit and the design need.
 
-    /home/brad/gh/pydevices/.toolbox/bin/python slingshot_moon/tools/check_audio.py
-    /home/brad/gh/pydevices/.toolbox/bin/python slingshot_moon/tools/check_audio.py --self-test
+    python slingshot_moon/tools/check_audio.py
+    python slingshot_moon/tools/check_audio.py --self-test
 
 For each file: 44.1 kHz 16-bit stereo (the theme's reduced copy is 22.05 kHz mono), the peak
 level for its kind (music -9 dBFS, effects -6, the mote ticks -12, each within 0.5 dB), no DC
@@ -181,7 +181,7 @@ def all_checks():
     for name in LIMITS:
         x, rate, info = load(os.path.join(SOUNDS, name + ".wav"))
         yield name, check_sound(name, x, rate, info)
-    yield "music/theme", check_theme(*load(os.path.join(MUSIC, "theme.wav")))
+    yield "music/alt/theme", check_theme(*load(os.path.join(MUSIC, "alt", "theme.wav")))
     yield "music/alt/theme_22k_mono", check_theme_small(*load(os.path.join(MUSIC, "alt", "theme_22k_mono.wav")))
     yield "mix_demo", check_demo(*load(DEMO))
 
@@ -190,7 +190,7 @@ def all_checks():
 
 def self_test():
     """Each fault is made in memory from a good file; the matching check must report it."""
-    theme, rate, info = load(os.path.join(MUSIC, "theme.wav"))
+    theme, rate, info = load(os.path.join(MUSIC, "alt", "theme.wav"))
     catch3, _, _ = load(os.path.join(SOUNDS, "catch_3.wav"))
     crash, _, _ = load(os.path.join(SOUNDS, "crash.wav"))
     demo, _, _ = load(DEMO)
@@ -229,7 +229,7 @@ def main():
     for name, errors in all_checks():
         print("%-28s %s" % (name, "ok" if not errors else "FAIL: " + "; ".join(errors)))
         failures += bool(errors)
-    theme, rate, _ = load(os.path.join(MUSIC, "theme.wav"))
+    theme, rate, _ = load(os.path.join(MUSIC, "alt", "theme.wav"))
     seam, p99 = seam_numbers(theme, rate)
     print("theme seam step %.5f (99th percentile round it %.5f); %.1f%% of its energy on the scale"
           % (seam, p99, 100 * scale_share(theme, rate)))

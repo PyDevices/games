@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Render music/theme.wav, the Slingshot Moon theme, and its reduced copy.
+"""Render music/alt/theme.wav, the Slingshot Moon theme, and its reduced copy.
 
-    /home/brad/gh/pydevices/.toolbox/bin/python slingshot_moon/tools/make_music.py
+    python slingshot_moon/tools/make_music.py
 
 The tune is original. D major pentatonic (D E F# A B, the same notes as B minor
 pentatonic) at 98 beats a minute, 4/4, 32 bars: intro 4, A 8, B 8, A' 8, outro 4. The
@@ -19,7 +19,7 @@ from silence, so adding them changes nothing at the seam. (Playing the score twi
 keeping the second round does not work with these instruments: their oscillators run free, so
 the first round's tail and the second round's start don't line up in phase and click.)
 
-Writes music/theme.wav (44.1 kHz stereo, what gamekit's mixer runs at, the fast path)
+Writes music/alt/theme.wav (44.1 kHz stereo, what gamekit's mixer runs at, the fast path)
 and music/alt/theme_22k_mono.wav (a third the size).
 """
 
@@ -268,7 +268,7 @@ def main():
     mix *= 10 ** (PEAK_DB / 20) / np.max(np.abs(mix))
 
     out = os.path.join(ak.ROOT, "music")
-    ak.write_wav(os.path.join(out, "theme.wav"), mix)
+    ak.write_wav(os.path.join(out, "alt", "theme.wav"), mix)
     # The reduced copy: mono, 22.05 kHz, a low-pass first so nothing folds back.
     from scipy.signal import resample_poly
     mono = resample_poly(mix.mean(axis=1), 1, 2, window=("kaiser", 8.0))

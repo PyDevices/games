@@ -40,7 +40,7 @@ def chroma(m, rate, hop):
 
 
 def main():
-    path = os.path.join(ROOT, "music", "theme.wav")
+    path = os.path.join(ROOT, "music", "alt", "theme.wav")
     x, rate = sf.read(path, always_2d=True)
     m = x.mean(axis=1)
     bar = len(m) // 32

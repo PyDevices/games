@@ -4,7 +4,7 @@
 
 """Draw every Slingshot Moon picture with svgio and lay them out to look at.
 
-    .toolbox/bin/python slingshot_moon/tools/contact_sheet.py [--no-resvg]
+    python slingshot_moon/tools/contact_sheet.py [--no-resvg]
 
 Pictures are drawn by MicroPython's svgio (the C module boards run), not by
 resvg, then laid over the sky colour. Writes to ``tools/shots/``:
@@ -16,8 +16,8 @@ resvg, then laid over the sky colour. Writes to ``tools/shots/``:
     pixel_counts.txt                        clear / opaque / partly transparent pixels per picture
     times.txt                               open and decode time per picture
 
-Needs Pillow and numpy (the toolbox has both), and ``micropython`` on PATH or
-at ~/bin/micropython. ``resvg-py`` is optional and only feeds the difference.
+Needs Pillow and numpy, and ``micropython`` on PATH or named by the
+MICROPYTHON environment variable. ``resvg-py`` is optional and only feeds the difference.
 """
 
 import argparse
@@ -33,7 +33,7 @@ from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 IMAGES = os.path.join(HERE, "..", "images")
 SHOTS = os.path.join(HERE, "shots")
-MICROPYTHON = os.path.expanduser(os.environ.get("MICROPYTHON", "~/bin/micropython"))
+MICROPYTHON = os.environ.get("MICROPYTHON", "micropython")
 
 # The game clears to this.
 SKY = (0x08, 0x10, 0x31)  # #0E1034 as the board holds it: RGB565 0x0886, read back as 8 bits

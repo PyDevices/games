@@ -2,7 +2,7 @@
 
 The scripts render offline with the PyDevices audio libraries (audioinstruments,
 audioeffects, audiodsp) and numpy, and are deterministic: running one twice writes
-identical files. Run them with the workspace toolbox Python.
+identical files. Run them with a CPython that has those installed.
 """
 
 import os

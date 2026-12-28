@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render the Slingshot Moon sound effects into sounds/ (16-bit, 44.1 kHz, stereo).
 
-    /home/brad/gh/pydevices/.toolbox/bin/python slingshot_moon/tools/make_sounds.py
+    python slingshot_moon/tools/make_sounds.py
 
 Every effect is original and deterministic (a seeded noise source, no samples). Notes come from
 the music's scale, D major pentatonic: catch_1 to catch_8 climb D5 E5 F#5 A5 B5 D6 E6 F#6, and

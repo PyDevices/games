@@ -41,7 +41,7 @@ RUN = (
 
 
 def main():
-    theme, rate = sf.read(os.path.join(ak.ROOT, "music", "theme.wav"), dtype="float64", always_2d=True)
+    theme, rate = sf.read(os.path.join(ak.ROOT, "music", "alt", "theme.wav"), dtype="float64", always_2d=True)
     n = int(LENGTH * rate)
     s = int(START * rate)
     mix = theme[s:s + n].copy()

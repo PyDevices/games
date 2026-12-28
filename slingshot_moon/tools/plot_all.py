@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Draw every file with the workspace's audio_capture/plot.py into tools/shots/audio/.
+"""Plot every sound and the theme into tools/shots/audio/.
 
-    /home/brad/gh/pydevices/.toolbox/bin/python slingshot_moon/tools/plot_all.py
+    python slingshot_moon/tools/plot_all.py PLOTTER
 
-Each PNG shows the whole waveform, a spectrogram (0 to 8 kHz) and a 40 ms zoom. Then plot_theme.py
-draws the theme's sections and its loop join. The plotter is the PyDevices workspace's
-`.toolbox/scripts/audio_capture/plot.py`; give its path as the first argument if it lives
-elsewhere.
+PLOTTER is a script run as `PLOTTER WAV --out PNG`; the PNGs here show the whole waveform, a
+spectrogram (0 to 8 kHz) and a 40 ms zoom. Then plot_theme.py draws the theme's sections and its
+loop join.
 """
 
 import glob
@@ -16,13 +15,15 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-PLOT = sys.argv[1] if len(sys.argv) > 1 else "/home/brad/gh/pydevices/.toolbox/scripts/audio_capture/plot.py"
+if len(sys.argv) != 2:
+    sys.exit("usage: plot_all.py PLOTTER")
+PLOT = sys.argv[1]
 OUT = os.path.join(HERE, "shots", "audio")
 
 
 def main():
     files = sorted(glob.glob(os.path.join(ROOT, "sounds", "*.wav")))
-    files.append(os.path.join(ROOT, "music", "theme.wav"))
+    files.append(os.path.join(ROOT, "music", "alt", "theme.wav"))
     files.append(os.path.join(ROOT, "music", "alt", "theme_22k_mono.wav"))
     files.append(os.path.join(OUT, "mix_demo.wav"))
     for path in files:
