@@ -7,6 +7,6 @@
   "controls": [
     ["Hold", "Swing round a planet"],
     ["Let go", "Fly onward"],
-    ["Esc / Back", "Leave the game"]
+    ["Esc / < BACK", "Leave the game"]
   ]
 }
