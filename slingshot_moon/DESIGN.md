@@ -1,0 +1,107 @@
+# Slingshot Moon: design
+
+A one-button game for gamekit. You're a comet crossing a night sky. Hold the
+button to swing round the nearest planet, let go to fling onward. Chain swings
+to gather stardust and stay ahead of the dawn.
+
+## The player's view
+
+- **Hold** (space, a touch anywhere, a mouse button, a gamepad's A): if the
+  comet is inside a planet's capture ring, it locks into a circle round that
+  planet at its current distance, turning the way it was already heading, at
+  its current speed.
+- **Let go:** it leaves on the tangent, in a straight line. There is no
+  gravity in free flight, so where you let go is the whole skill.
+- **Stardust** sits in arcs round planets and in lines between them. The lines
+  hint at a good release. Each mote scores; each new planet caught without
+  touching the same one twice raises the chain multiplier.
+- **The run ends** when the comet hits a planet or a moon, leaves the top or
+  bottom of the sky, runs out of glow, or is caught by the dawn.
+  - *Glow* drains in free flight (about five seconds from full) and refills on
+    a catch. The tail's length shows it.
+  - *The dawn* is a band of light that advances from the left, slowly at first
+    and faster with distance. Circling one planet too long lets it catch you.
+- **Score** is distance plus stardust times the chain. The best score is
+  saved with gamekit's `storage`.
+
+Screens: a title (the name, "Hold to swing. Let go to fly.", the best score),
+play, and an end card (score, best, "new best" when it is) that restarts on a
+press. Set gamekit's `TITLE` and `CONTROLS` too.
+
+## The sky
+
+Generated as the comet travels, never stored whole.
+
+- Planets come in three sizes. The next one is placed 3 to 6 units ahead and
+  anywhere in the middle 70% of the sky's height, far enough from its
+  neighbours that their capture rings don't overlap and a straight line from
+  one ring to the next is clear.
+- The capture ring is the planet's radius times 1.6, plus one unit. It shows
+  as a faint dotted circle, brighter when the comet is inside it.
+- After 20 planets, some carry a moon that circles inside the ring. After 40,
+  gaps widen and small fast planets appear.
+- The first three planets are laid out by hand as a tutorial: straight ahead,
+  then up, then down, with a "HOLD" hint on the first.
+- The same seed gives the same sky, so a test can replay a run.
+
+## Sized to the display
+
+The game takes its field from the display it finds and draws 1:1. Nothing is
+scaled each frame.
+
+- `WIDTH` and `HEIGHT` are the display's own size. On a board that's the
+  board's display; on a desktop it's the window size asked for (default
+  800x480, any size by an argument or environment variable).
+- One **unit** is `HEIGHT / 12` pixels (40 at 480, 60 at 720). Every size,
+  speed and distance in the game is in units. A wider display shows more sky
+  ahead, not bigger sprites.
+- Art is vector. Each picture is drawn once, at start, at the pixel size its
+  unit size works out to, and kept. Nothing is rotated or scaled per frame
+  except the comet's head, which may use pre-drawn headings (16 is enough).
+- It must play at 320x240, 800x480, 1280x720 and 720x720, and in portrait
+  (480x800), where the sky scrolls the same way and simply shows less ahead.
+
+## Performance budget
+
+Target 60 frames a second at 800x480 on an ESP32-P4, never under 30, and 30
+at 1280x720.
+
+- Clear to one flat colour each frame. No full-screen background picture.
+- At most 100 sprites on screen: about 50 stars in two drifting layers (tiny),
+  6 planets, 3 moons, 40 motes, the comet with a tail of 12, the dawn band,
+  the score.
+- The dawn band is one tall narrow picture, drawn once and moved.
+- `update()` allocates nothing per frame: fixed pools for stars, motes, tail
+  and planets, no lists or tuples built in the loop, text redrawn only when
+  its number changes.
+- Sound effects are short WAVs held in memory. Music is the cheapest format
+  that sounds right, measured on the board; a WAV stream if decoding costs
+  frames.
+
+## Look and sound
+
+The bar is a finished arcade game: painted-looking art with soft shading and
+one palette, a real tune, and a sound for everything the player does.
+
+- **Palette:** deep indigo sky, warm planets (amber, coral, teal, ice, moss,
+  violet), a white-gold comet, a peach and rose dawn.
+- **Pictures (SVG):** comet head and glow, tail segment, six planets (banded
+  giant, cratered rock, ringed, ocean, lava, ice), moon, mote (two twinkle
+  frames), two star sizes, dawn band, title lettering, end card.
+- **Music:** one original looping track, 60 to 90 seconds, calm and
+  propulsive: a soft arpeggio over a slow pad, in a pentatonic key so the
+  effects always fit.
+- **Effects:** catch (a soft bell, eight rising pitches for the chain),
+  release (a short whoosh), mote (a tick that walks up the scale), crash,
+  dawn warning (a low swell when it's close), fizzle (glow ran out), new best.
+
+## Files
+
+```
+slingshot_moon/
+  slingshot_moon.py   the game: gamekit.run("slingshot_moon.py")
+  sky.py              the generator and the rules, no drawing (tested)
+  images/ sounds/ music/
+  tools/              scripts that render the audio and check the art
+  tests/              the rules and the generator, on CPython and MicroPython
+```
