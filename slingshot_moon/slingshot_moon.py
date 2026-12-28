@@ -263,7 +263,7 @@ def _finish_run():
 
 def on_mouse_down(pos, button):
     global buttons
-    if state != PLAY and DEMO_SEED is None and pos[0] < BACK_W and pos[1] < BACK_H:
+    if DEMO_SEED is None and controls.leaves(pos, state == PLAY, BACK_W, BACK_H):
         quit_game()
         return
     if 1 <= button <= 3 or button in (controls.PAD_BUTTON, controls.TOUCH_BUTTON):
@@ -575,7 +575,8 @@ def launch():
     display = open_display()
     host_read = getattr(board_config, "host_read", None) or getattr(display, "get_events", None)
     touch_read = getattr(board_config, "touch_read", None)
-    events = ButtonEvents(host_read, touch_read) if host_read or touch_read else None
+    table = getattr(board_config, "touch_rotation_table", None)
+    events = ButtonEvents(host_read, touch_read, display, table) if host_read or touch_read else None
     return gamekit.run(globals(), display=display, events=events, base=BASE)
 
 
