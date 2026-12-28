@@ -16,4 +16,4 @@ size, so nothing is scaled each frame.
 
 | Game | Controls | State |
 |---|---|---|
-| [Slingshot Moon](slingshot_moon/DESIGN.md) | One button | Being built |
+| [Slingshot Moon](slingshot_moon/DESIGN.md) | One button | Playable |
