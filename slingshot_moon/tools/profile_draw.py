@@ -41,7 +41,50 @@ def stats(name, values, unit=""):
           % (name, values[0], values[len(values) // 2], values[-1], unit))
 
 
-def run(count=False):
+def score_metrics():
+    read_score = app._read_score
+    times = [0] * FRAMES
+    changes = 0
+
+    def read():
+        nonlocal changes
+        if app.score == app.world.score and app.chain == app.world.chain:
+            read_score()
+            return
+        start = ticks_us()
+        read_score()
+        times[changes] = ticks_diff(ticks_us(), start)
+        changes += 1
+
+    app._read_score = read
+    run(timing=False)
+    app._read_score = read_score
+    print("Score/chain changes %d" % changes)
+    stats("Read score/chain on change", times[:changes], " us")
+
+    # Warm label paths, then count their heap growth with collection disabled.
+    for value in range(100):
+        app.world.score = value
+        app.world.chain = value % 20
+        read_score()
+    allocated = 0
+    # Collect between blocks so the old layout path can finish on the same heap.
+    for first in range(100, 2100, 100):
+        gc.collect()
+        gc.disable()
+        try:
+            before = gc.mem_alloc()
+            for value in range(first, first + 100):
+                app.world.score = value
+                app.world.chain = value % 20
+                read_score()
+            allocated += gc.mem_alloc() - before
+        finally:
+            gc.enable()
+    print("Read score/chain, %d bytes over 2000 changes" % allocated)
+
+
+def run(count=False, timing=True):
     global calls
     start_run = ticks_us()
     phase = 0
@@ -72,7 +115,7 @@ def run(count=False):
             calls = 0
             paint()
             after[phase] = calls
-        else:
+        elif timing:
             start = ticks_us()
             advance()
             middle = ticks_us()
@@ -80,6 +123,9 @@ def run(count=False):
             end = ticks_us()
             before[phase] = ticks_diff(middle, start)
             after[phase] = ticks_diff(end, middle)
+        else:
+            advance()
+            paint()
     phase = FRAMES
     advance()
     if count:
@@ -88,7 +134,7 @@ def run(count=False):
         if small_stars is not None:
             app.draw_small_stars = small_stars
         stats("Draw submissions/frame", after)
-    else:
+    elif timing:
         stats("Update", before, " us")
         stats("Draw", after, " us")
 
@@ -108,3 +154,4 @@ if __name__ == "__main__":
     app._prepare()
     run()
     run(count=True)
+    score_metrics()

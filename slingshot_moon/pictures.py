@@ -10,7 +10,7 @@ from sys import implementation
 from gamekit import Art, Bitmap
 from gamekit.colors import rgba, to565
 from gamekit.text import get_font, layout
-from pygraphics import RGB565, FrameBuffer
+from pygraphics import GS8, RGB565, FrameBuffer
 from sky import PLANET_NAMES, UNIT, sine
 from svgio import SvgDecoder
 
@@ -27,10 +27,9 @@ if implementation.name == "micropython":
         stamp_ring = raster.stamp_ring
 
 
-SKY = "#0E1034"
-DAWN_COLOR = "#c8567a"
+SKY = 0x0e1034
+DAWN_COLOR = 0xc8567a
 SKY_565 = to565(*rgba(SKY)[:3])
-DAWN_565 = to565(*rgba(DAWN_COLOR)[:3])
 STAR_COLOR = to565(109, 120, 158)
 # Box widths in hundredths of a sky unit, in the same order as PLANET_NAMES.
 _PLANET_WIDTHS = (405, 226, 393, 286, 190, 238)
@@ -161,6 +160,74 @@ class Label:
                 canvas.fb.blit_alpha(mask, x, y, w, h, self.rgb565)
             else:
                 canvas.blend_mask(mask, w, h, x, y, self.color)
+
+
+def _mask_frame(mask, width, height):
+    return FrameBuffer(mask, width, height, GS8, areas=False)
+
+
+class CounterLabel(Label):
+    """Set a built-in fixed-width label by copying only the digits that change."""
+
+    def __init__(self, base, size, color, direct, prefix, digits=None):
+        super().__init__(base, size, color, direct)
+        mask, self.prefix_width, self.h = self.font.line(prefix)
+        self.prefix = _mask_frame(mask, self.prefix_width, self.h)
+        self.digit_width = self.font.width("0")
+        self.digits = digits if digits is not None else tuple(
+            _mask_frame(*self.font.line(digit)) for digit in "0123456789"
+        )
+        self.value = -1
+        self.w = 0
+        self._reserve(10)
+
+    def _reserve(self, count):
+        # Each width interprets the same storage with its own row stride.
+        self.buffer = bytearray((self.prefix_width + count * self.digit_width) * self.h)
+        self.views = tuple(
+            _mask_frame(self.buffer, self.prefix_width + n * self.digit_width, self.h)
+            for n in range(1, count + 1)
+        )
+        self.mask = None
+
+    def set(self, value):
+        if value is None:
+            self.mask = None
+            return
+        count = 1
+        remaining = value
+        while remaining >= 10:
+            remaining //= 10
+            count += 1
+        if count > len(self.views):
+            self._reserve(count)
+        width = self.prefix_width + count * self.digit_width
+        frame = self.views[count - 1]
+        previous = self.value
+        if self.mask is None or width != self.w:
+            frame.blit(self.prefix, 0, 0)
+            previous = -1
+        self.value = value
+        x = width
+        while x > self.prefix_width and value != previous:
+            x -= self.digit_width
+            frame.blit(self.digits[value % 10], x, 0)
+            value //= 10
+            previous //= 10
+        self.w = width
+        self.mask = self.buffer
+
+
+class CardLabel(Label):
+    """A centred title or end label positioned once in device pixels."""
+
+    def __init__(self, base, size, color, direct, canvas, pos):
+        super().__init__(base, size * canvas.scale, color, direct)
+        self.x = canvas.dx(pos[0])
+        self.y = canvas.dy(pos[1])
+
+    def draw(self, canvas):
+        Label.draw(self, canvas, self.x, self.y, 1)
 
 
 def _dawn_edge(bitmap):

@@ -30,5 +30,8 @@ timeout 45s ~/bin/micropython -X heapsize=32M tools/profile_draw.py
 
 The clock advances 1/60 s per frame. Timings exclude audio, display flip,
 and startup. A second run counts framebuffer operations and counts each
-batch of directly stamped dots as one submission. Pass a source directory
-as the final argument to profile another revision with the same art.
+batch of directly stamped dots as one submission. A third measures
+`_read_score` on frames with a changed score or chain. The allocation
+check drives 2,000 synthetic score changes with collection disabled
+within each block of 100. Pass a source directory as the final argument
+to profile another revision with the same art.

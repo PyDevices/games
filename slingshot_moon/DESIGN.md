@@ -78,10 +78,10 @@ then reports distance, score, and the observed frame rate.
 
 ## Performance budget
 
-The first board is the ESP32-P4 Devkit. Its 800x480 panel refreshes at 45.2 Hz
-and a frame waits for it, so a steady rate is 45.2, 22.6 or 15.1 frames a
-second and nothing between. The target is 45: everything a frame does fits in
-22 ms. At 1280x720 the target is 30.
+The first board is the ESP32-P4 Devkit. Its 800x480 panel refreshes at 59.9 Hz,
+so one, two or three refreshes per frame give about 60, 30 or 20 fps. The
+target is a steady 30 fps with sound, which gives each frame 33.4 ms. The
+target at 1280x720 is also 30 fps.
 
 Measured on that board at 800x480, in nanoseconds for each pixel of a sprite's
 box:
@@ -96,7 +96,8 @@ box:
 
 A frame with nothing drawn costs 4.5 ms.
 
-- Clear to one flat colour each frame. No full-screen background picture.
+- Use the canvas to clear the sky and fill the solid dawn so a panel with
+  hardware fills can use them.
 - **Partly transparent pixels are the budget.** Art has hard, anti-aliased
   edges and opaque bodies: no halos, soft glows or wide feathered edges. Keep
   the partly transparent area on screen under 15,000 pixels (4.5 ms).
@@ -111,9 +112,9 @@ A frame with nothing drawn costs 4.5 ms.
   the score. On a 1:1 canvas, submit retained bitmaps directly to the
   current framebuffer. Stamp a whole capture ring and the small star
   layer in one call each on ports with Viper.
-- `update()` allocates nothing per frame: fixed pools for stars, motes, tail
-  and planets, no lists or tuples built in the loop, text redrawn only when
-  its number changes. The rules take under 3 ms a frame.
+- Use fixed pools for stars, motes, tail and planets. Update the score and
+  chain by copying changed digits into reusable masks. Set title and end
+  text when it changes. The rules take under 3 ms a frame.
 - Sound effects are short WAVs held in memory. Music is the cheapest format
   that sounds right, measured on the board.
 

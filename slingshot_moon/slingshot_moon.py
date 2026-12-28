@@ -21,11 +21,11 @@ if BASE not in sys.path:
 
 import sky
 from pictures import (
-    DAWN_565,
     DAWN_COLOR,
     SKY,
-    SKY_565,
     STAR_COLOR,
+    CardLabel,
+    CounterLabel,
     Label,
     Pictures,
     draw_ring,
@@ -110,11 +110,9 @@ art = None
 buttons = 0
 was_held = False
 best = score = chain = 0
-best_text = "BEST 0"
-score_text = "SCORE 0"
-chain_text = ""
 new_best = False
 score_label = chain_label = hold_label = None
+title_labels = end_labels = reason_labels = ()
 warning = False
 star_x = [0] * STARS
 star_y = [0] * STARS
@@ -148,21 +146,14 @@ REASONS = ("", "PLANET IMPACT", "MOON IMPACT", "LEFT THE SKY", "OUT OF GLOW", "C
 
 
 def _prepare():
-    global art, best, best_text, effects, mote_notes, sound, score_label, chain_label, hold_label
+    global art, best, effects, mote_notes, sound
     global direct_pixels, direct_blend, star_rows
     canvas = screen.canvas
     direct_pixels = canvas.scale == 1 and not canvas.letterboxed
     direct_blend = direct_pixels and hasattr(canvas.fb, "blit_blend")
     art = Pictures(BASE, WIDTH, HEIGHT)
-    direct_alpha = direct_pixels and hasattr(canvas.fb, "blit_alpha")
-    score_label = Label(BASE, LABEL, PALE, direct_alpha)
-    chain_label = Label(BASE, LABEL, ACCENT, direct_alpha)
-    hold_label = Label(BASE, SMALL, PALE, direct_alpha)
-    score_label.set(score_text)
-    chain_label.set(chain_text)
-    hold_label.set("HOLD")
     best = storage.get("best", 0)
-    best_text = "BEST %d" % best
+    _prepare_labels(canvas)
     effects = tuple(getattr(sounds, "catch_%d" % n, None) for n in range(1, 9))
     mote_notes = tuple(getattr(sounds, "mote_%d" % n, None) for n in range(1, 6))
     sound = tuple(getattr(sounds, name, None) for name in ("release", "select", "crash", "dawn", "fizzle", "best"))
@@ -187,6 +178,36 @@ def _prepare():
         _start(DEMO_SEED)
 
 
+def _prepare_labels(canvas):
+    global score_label, chain_label, hold_label, title_labels, end_labels, reason_labels
+    direct_alpha = direct_pixels and hasattr(canvas.fb, "blit_alpha")
+    score_label = CounterLabel(BASE, LABEL, PALE, direct_alpha, "SCORE ")
+    chain_label = CounterLabel(BASE, LABEL, ACCENT, direct_alpha, "CHAIN x", score_label.digits)
+    hold_label = Label(BASE, SMALL, PALE, direct_alpha)
+    score_label.set(score)
+    chain_label.set(chain if chain > 1 else None)
+    hold_label.set("HOLD")
+
+    def card(text, size, color, pos):
+        label = CardLabel(BASE, size, color, direct_alpha, canvas, pos)
+        label.set(text)
+        return label
+
+    best_text = "BEST %d" % best
+    title_labels = (
+        card(TAGLINE, TAG_SIZE, MUTED, tag_pos),
+        card(best_text, LABEL, PALE, best_pos),
+        card("PRESS TO START", SMALL, ACCENT, press_pos),
+    )
+    end_labels = (
+        card("SCORE %d" % score, TITLE_SIZE, PALE, moon_pos),
+        card(best_text, LABEL, MUTED, tag_pos),
+        card("NEW BEST", SMALL, PALE, best_pos),
+        card("PRESS TO RESTART", SMALL, ACCENT, press_pos),
+    )
+    reason_labels = tuple(card(reason, LABEL, ACCENT, title_pos) for reason in REASONS)
+
+
 def _play(effect):
     if effect is not None:
         effect.play()
@@ -202,26 +223,27 @@ def _start(seed):
 
 
 def _read_score():
-    global score, chain, score_text, chain_text
+    global score, chain
     if score != world.score:
         score = world.score
-        score_text = "SCORE %d" % score
-        score_label.set(score_text)
+        score_label.set(score)
     if chain != world.chain:
         chain = world.chain
-        chain_text = "CHAIN x%d" % chain if chain > 1 else ""
-        chain_label.set(chain_text)
+        chain_label.set(chain if chain > 1 else None)
 
 
 def _finish_run():
-    global state, best, best_text, new_best
+    global state, best, new_best
     state = END
+    end_labels[0].set("SCORE %d" % score)
     reason = world.reason
     _play(sound[4] if reason == sky.FIZZLE else sound[3] if reason == sky.DAWN else sound[2])
     new_best = record_end(storage, reason, score)
     if new_best:
         best = score
         best_text = "BEST %d" % best
+        title_labels[1].set(best_text)
+        end_labels[1].set(best_text)
         _play(sound[5])
     if sys.implementation.name == "micropython" and storage.path is not None:
         # Storage.save() calls dict(self), which cannot copy a dict subclass here.
@@ -376,13 +398,11 @@ def _draw_dawn(canvas, front):
     dawn = art.dawn
     if front <= -dawn.w:
         return
+    if front > 0:
+        canvas.fill_rect(0, 0, min(WIDTH, front), HEIGHT, DAWN_COLOR)
     if direct_pixels:
-        if front > 0:
-            canvas.fb.fill_rect(0, 0, min(WIDTH, front), HEIGHT, DAWN_565)
         canvas.fb.blit(art.dawn_fb, front, 0)
     else:
-        if front > 0:
-            canvas.fill_rect(0, 0, min(WIDTH, front), HEIGHT, DAWN_COLOR)
         dawn.draw(canvas, front + dawn.cx, HEIGHT // 2, False)
 
 
@@ -468,9 +488,22 @@ def _draw_comet(canvas, comet_y):
 def _draw_labels(canvas, hold_x=None, hold_y=0):
     if hold_x is not None:
         hold_label.draw(canvas, hold_x, hold_y, 1)
-    else:
+    elif state == PLAY:
         score_label.draw(canvas, MARGIN, HUD_H // 2)
         chain_label.draw(canvas, WIDTH - MARGIN, HUD_H // 2, 2)
+    elif state == TITLE_SCREEN:
+        title_labels[0].draw(canvas)
+        title_labels[1].draw(canvas)
+        if not screen_wait:
+            title_labels[2].draw(canvas)
+    else:
+        reason_labels[world.reason].draw(canvas)
+        end_labels[0].draw(canvas)
+        end_labels[1].draw(canvas)
+        if new_best:
+            end_labels[2].draw(canvas)
+        if not screen_wait:
+            end_labels[3].draw(canvas)
 
 
 def _playfield(canvas):
@@ -496,30 +529,15 @@ def draw():
     if DEMO_SEED is not None:
         frames += 1
     canvas = screen.canvas
-    if direct_pixels:
-        # The runner rebinds the back buffer after every panel flip.
-        canvas.covered()
-        canvas.fb.fill_rect(0, 0, WIDTH, HEIGHT, SKY_565)
-    else:
-        canvas.clear(SKY)
+    # A whole-frame clear drops the pending sync from the displayed buffer.
+    canvas.clear(SKY)
     if state == PLAY:
         _playfield(canvas)
-    elif state == TITLE_SCREEN:
-        _draw_stars(canvas, 0, -art.dawn.w - art.stars[1].w)
-        art.title.draw(canvas, WIDTH // 2, HEIGHT * 35 // 100, direct_blend)
-        screen.draw.text(TAGLINE, center=tag_pos, fontsize=TAG_SIZE, color=MUTED)
-        screen.draw.text(best_text, center=best_pos, fontsize=LABEL, color=PALE)
-        if not screen_wait:
-            screen.draw.text("PRESS TO START", center=press_pos, fontsize=SMALL, color=ACCENT)
     else:
         _draw_stars(canvas, 0, -art.dawn.w - art.stars[1].w)
-        screen.draw.text(REASONS[world.reason], center=title_pos, fontsize=LABEL, color=ACCENT)
-        screen.draw.text(score_text, center=moon_pos, fontsize=TITLE_SIZE, color=PALE)
-        screen.draw.text(best_text, center=tag_pos, fontsize=LABEL, color=MUTED)
-        if new_best:
-            screen.draw.text("NEW BEST", center=best_pos, fontsize=SMALL, color=PALE)
-        if not screen_wait:
-            screen.draw.text("PRESS TO RESTART", center=press_pos, fontsize=SMALL, color=ACCENT)
+        if state == TITLE_SCREEN:
+            art.title.draw(canvas, WIDTH // 2, HEIGHT * 35 // 100, direct_blend)
+        _draw_labels(canvas)
 
 
 def open_display(title=TITLE):
