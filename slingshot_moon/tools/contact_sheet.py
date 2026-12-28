@@ -12,6 +12,8 @@ resvg, then laid over the sky colour. Writes to ``tools/shots/``:
     sheet-800x480.png, sheet-1280x720.png   every picture at its size there
     scene-800x480.png, scene-1280x720.png   a mock of play
     diff-<size>.png                         svgio against resvg, where it differs
+    thumbnail-480x270.png, thumbnail-120x68.png, thumbnail-120x68-x4.png
+    pixel_counts.txt                        clear / opaque / partly transparent pixels per picture
     times.txt                               open and decode time per picture
 
 Needs Pillow and numpy (the toolbox has both), and ``micropython`` on PATH or
@@ -34,7 +36,7 @@ SHOTS = os.path.join(HERE, "shots")
 MICROPYTHON = os.path.expanduser(os.environ.get("MICROPYTHON", "~/bin/micropython"))
 
 # The game clears to this.
-SKY = (0x0E, 0x10, 0x34)
+SKY = (0x08, 0x10, 0x31)  # #0E1034 as the board holds it: RGB565 0x0886, read back as 8 bits
 
 # The picture's width in units (one unit is HEIGHT / 12: 40 px at 480, 60 at 720).
 SIZES = {
@@ -141,6 +143,7 @@ def main():
             raise SystemExit("missing %s" % png_path(n))
 
     times = []
+    counts = []
     for screen, (W, H) in SCREENS.items():
         u = unit(screen)
         jobs = []
@@ -153,20 +156,75 @@ def main():
         # dawn's width comes from its aspect at the screen height: read the viewBox.
         jobs = [(p, w if w else dawn_width(p, H)) for p, w in jobs]
         heads = [(png_path("comet"), width_at("comet", screen), a * 22.5) for a in range(1, 16)]
-        drawn = run_svgio(jobs + heads)
+        # the tail shrinks along the comet: the game draws it at a few widths, so draw it at those
+        tails = [(png_path("tail"), max(2, round(width_at("tail", screen) * s_))) for s_ in TAIL_SCALES]
+        extra = [(png_path("thumbnail"), tw) for tw in ((480, 120) if screen == "800x480" else ())]
+        drawn = run_svgio(jobs + heads + tails + extra)
         headings = [drawn[png_path("comet"), width_at("comet", screen)][0]] + [drawn[h][0] for h in heads]
         times.append("%-9s comet x16 headings: decode %.2f ms each (angle= turns the outlines, so each is sharp)" % (screen, sum(drawn[h][2] for h in heads) / 15))
         pics = {n: drawn[j] for n, j in zip(names, jobs)}
         for n, j in zip(names, jobs):
             rgba, to, td, mem = drawn[j]
             times.append("%-9s %-14s %4dx%-4d open %6.2f ms  decode %7.2f ms  mem %6d B" % (screen, n, rgba.shape[1], rgba.shape[0], to, td, mem))
+        counts.extend(count_rows(screen, names, jobs, drawn, tails, extra))
         sheet(screen, names, pics, W, H, headings)
-        scene(screen, pics, W, H, u)
+        scene(screen, pics, W, H, u, [drawn[t][0] for t in tails])
+        for e in extra:
+            save_thumb(drawn[e][0], e[1])
         if not args.no_resvg:
             diff(screen, names, jobs, pics)
     with open(os.path.join(SHOTS, "times.txt"), "w") as f:
         f.write("\n".join(times) + "\n")
+    table = pixel_table(counts)
+    with open(os.path.join(SHOTS, "pixel_counts.txt"), "w") as f:
+        f.write(table)
     print("\n".join(times))
+    print(table)
+
+
+# What the game's budget allows: partly transparent pixels per picture at 800x480 (the Manager's targets).
+TARGETS = {
+    "planet_giant": 1500, "planet_rock": 1500, "planet_ringed": 1500, "planet_ocean": 1500, "planet_lava": 1500, "planet_ice": 1500,
+    "moon": 300, "comet": 400, "tail": 80, "mote_1": 80, "mote_2": 80, "star_small": 30, "star_big": 30, "dawn": 0,
+}
+# The P4's measured cost per box pixel, in nanoseconds.
+COST = {"clear": 20, "opaque": 70, "partial": 300}
+TAIL_SCALES = (1.0, 0.8, 0.62, 0.46)
+
+
+def count_rows(screen, names, jobs, drawn, tails, extra):
+    rows = []
+    for n, j in zip(names, jobs):
+        rows.append((screen, n, drawn[j][0][:, :, 3]))
+    for t, sc in zip(tails[1:], TAIL_SCALES[1:]):
+        rows.append((screen, "tail x%.2f" % sc, drawn[t][0][:, :, 3]))
+    for e in extra:
+        rows.append((screen, "thumbnail@%d" % e[1], drawn[e][0][:, :, 3]))
+    return rows
+
+
+def pixel_table(rows):
+    out = ["Pixels as svgio draws them on the board's path (alpha 0 clear, 255 opaque, between = partly transparent).",
+           "cost = clear x 20 + opaque x 70 + partial x 300 ns, the P4's measured cost per box pixel.", "",
+           "%-9s %-14s %9s %7s %8s %8s %9s  %s" % ("screen", "picture", "box", "clear", "opaque", "partial", "cost us", "target (partial)")]
+    for screen, n, a in rows:
+        clear = int((a == 0).sum())
+        opq = int((a == 255).sum())
+        part = a.size - clear - opq
+        cost = (clear * COST["clear"] + opq * COST["opaque"] + part * COST["partial"]) / 1000.0
+        tgt = ""
+        if screen == "800x480" and n in TARGETS:
+            tgt = "< %d  %s" % (TARGETS[n], "ok" if (part < TARGETS[n] or (n == "dawn" and part == 0)) else "MISS")
+        out.append("%-9s %-14s %9s %7d %8d %8d %9.1f  %s" % (screen, n, "%dx%d" % (a.shape[1], a.shape[0]), clear, opq, part, cost, tgt))
+    return "\n".join(out) + "\n"
+
+
+def save_thumb(rgba, w):
+    canvas = Image.new("RGB", (rgba.shape[1], rgba.shape[0]), SKY)
+    over(canvas, rgba, 0, 0)
+    canvas.save(os.path.join(SHOTS, "thumbnail-%dx%d.png" % (w, rgba.shape[0])))
+    if w == 120:
+        canvas.resize((w * 4, rgba.shape[0] * 4), Image.NEAREST).save(os.path.join(SHOTS, "thumbnail-120x68-x4.png"))
 
 
 def dawn_width(path, H):
@@ -184,7 +242,7 @@ def sheet(screen, names, pics, W, H, headings):
     d = ImageDraw.Draw(canvas)
     x, y, rowh = 10, 10, 0
     for n in names:
-        if n in ("title", "dawn"):
+        if n in ("title", "dawn", "thumbnail"):
             continue
         rgba = pics[n][0]
         h, w = rgba.shape[:2]
@@ -215,7 +273,7 @@ def sheet(screen, names, pics, W, H, headings):
     canvas.crop((0, 0, W, used)).save(os.path.join(SHOTS, "sheet-%s.png" % screen))
 
 
-def scene(screen, pics, W, H, u):
+def scene(screen, pics, W, H, u, tails):
     import random
 
     rnd = random.Random(7)
@@ -276,14 +334,11 @@ def scene(screen, pics, W, H, u):
         pts.append((0.30 * W - t * 0.20 * W, 0.50 * H - 1.7 * u + 0.2 * u * math.sin(t * 3) + t * 0.9 * u))
     head = (0.30 * W, 0.50 * H - 1.7 * u)
     for k, (px, py) in reversed(list(enumerate(pts[1:], 1))):
-        s = 1.0 - k / 25
-        th, tw = tail.shape[:2]
-        img = Image.fromarray(tail, "RGBA")
-        sw, sh = max(2, int(tw * (0.4 + 0.6 * s))), max(2, int(th * (0.4 + 0.6 * s)))
-        img = img.resize((sw, sh), Image.BILINEAR)
-        a = img.getchannel("A").point(lambda v: int(v * (0.25 + 0.75 * s)))
-        img.putalpha(a)
-        canvas.paste(img, (int(px - sw / 2), int(py - sh / 2)), img)
+        # eight segments, each drawn at one of the shrinking sizes (the game has no fade to use)
+        if k > 8 * 3:
+            continue
+        img = tails[min(len(tails) - 1, (k - 1) // 6)]
+        canvas.paste(Image.fromarray(img, "RGBA"), (int(px - img.shape[1] / 2), int(py - img.shape[0] / 2)), Image.fromarray(img, "RGBA"))
     over(canvas, comet, head[0] - comet.shape[1] / 2, head[1] - comet.shape[0] / 2)
     # title card in the top right corner
     t = pics["title"][0]
