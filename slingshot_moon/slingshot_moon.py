@@ -30,13 +30,19 @@ if sys.platform not in ("win32", "linux", "darwin", "android", "emscripten", "we
             raise
 
 try:
-    from time import ticks_diff, ticks_ms
+    from time import sleep_us, ticks_diff, ticks_ms, ticks_us
 except ImportError:
+    def ticks_us():
+        return time.monotonic_ns() // 1000
+
     def ticks_ms():
         return time.monotonic_ns() // 1000000
 
     def ticks_diff(a, b):
         return a - b
+
+    def sleep_us(us):
+        time.sleep(us / 1000000)
 
 
 TITLE = "Slingshot Moon"
@@ -53,11 +59,27 @@ DEMO_SEED = int(_demo) if _demo is not None else None
 if DEMO_SEED is None:
     CONTROLS = [("Space / Click / Tap / A", "Hold to swing"), ("Release", "Fly")]
 
+FRAME_US = 0
+if sys.platform in ("win32", "linux", "darwin"):
+    _fps = env_get("SLINGSHOT_FPS")
+    if _fps is not None:
+        _fps = int(_fps)
+        if _fps <= 0:
+            raise ValueError("SLINGSHOT_FPS must be positive")
+        FRAME_US = (1000000 + _fps - 1) // _fps
+
+TITLE_DELAY = sky.SECOND // 4
+END_DELAY = sky.SECOND // 2
+HOLD_TIME = 5 * sky.SECOND // 2
+DEMO_TIME = 60 * sky.SECOND
+# Gamekit reports integer milliseconds as float seconds. Convert its normal
+# frame times without allocating boxed floats in update.
+_FRAME_TIMES = {ms / 1000: ms * (sky.SECOND // 1000) for ms in range(100)}
 UNIT = sky.UNIT
 ANCHOR = min(WIDTH * 6 // 25, HEIGHT * 11 // 60)
 FIELD = WIDTH * sky.HEIGHT // HEIGHT
 _AHEAD = max(8 * UNIT, (WIDTH - ANCHOR) * sky.HEIGHT // HEIGHT + 2 * UNIT)
-TAIL = 8
+TAIL = sky.TAIL
 STARS = 24
 SMALL_STARS = 18
 PALE = "#ffe9c1"
@@ -67,6 +89,9 @@ TITLE_SCREEN, PLAY, END = 0, 1, 2
 
 world = sky.Sky(0, ahead=_AHEAD)
 state = TITLE_SCREEN
+screen_wait = TITLE_DELAY
+hint_left = 0
+last_update = None
 art = None
 buttons = 0
 was_held = False
@@ -77,14 +102,12 @@ chain_text = ""
 new_best = False
 score_label = chain_label = hold_label = None
 warning = False
-tail_x = [0] * TAIL
-tail_y = [0] * TAIL
-tail_index = tick = 0
 star_x = [0] * STARS
 star_y = [0] * STARS
 aim_x = [0] * sky.AIM_DOTS
 aim_y = [0] * sky.AIM_DOTS
-frames = demo_start = demo_best = 0
+frames = demo_played = demo_best = demo_distance = 0
+demo_start = None
 effects = ()
 mote_notes = ()
 mote_note = 0
@@ -144,14 +167,9 @@ def _play(effect):
 
 
 def _start(seed):
-    global state, new_best, tail_index, tick, warning
+    global state, new_best, warning, hint_left
     world.reset(seed)
-    i = 0
-    while i < TAIL:
-        tail_x[i] = world.x - (TAIL - i) * 2 * world.vx
-        tail_y[i] = world.y
-        i += 1
-    tail_index = tick = 0
+    hint_left = HOLD_TIME
     warning = new_best = False
     state = PLAY
     _read_score()
@@ -203,35 +221,59 @@ def on_key_down(key):
         quit_game()
 
 
-def update():
-    global was_held, tail_index, tick, warning, demo_start, demo_best, mote_note
+def _frame_elapsed(dt):
+    global last_update
+    now = ticks_us()
+    if last_update is None:
+        last_update = now
+        return 0
+    elapsed_us = ticks_diff(now, last_update)
+    if FRAME_US and 0 <= elapsed_us < FRAME_US:
+        sleep_us(FRAME_US - elapsed_us)
+        now = ticks_us()
+        elapsed_us = ticks_diff(now, last_update)
+    last_update = now
+    if not FRAME_US and dt is not None:
+        if dt >= 0.1:
+            return sky.MAX_ELAPSED
+        if dt <= 0:
+            return 0
+        elapsed = _FRAME_TIMES.get(dt)
+        if elapsed is not None:
+            return elapsed
+    # A desktop cap sleeps inside update, outside the engine's dt sample.
+    return 3 * min(sky.MAX_ELAPSED // 3, max(0, elapsed_us))
+
+
+def update(dt=None):
+    global was_held, screen_wait
     if art is None:
         _prepare()
+    elapsed = _frame_elapsed(dt)
     if DEMO_SEED is not None:
-        if not demo_start:
-            demo_start = ticks_ms()
-        elapsed = ticks_diff(ticks_ms(), demo_start)
-        if elapsed >= 60000:
-            rate = frames * 100000 // elapsed
-            print("Slingshot Moon demo: %d frames, %d.%02d average fps, score %d" %
-                  (frames, rate // 100, rate % 100, max(demo_best, score)))
-            quit_game()
-        held = world.demo_held()
-    else:
-        held = bool(buttons) or keyboard[keys.SPACE]
+        _update_demo(elapsed)
+        return
+
+    held = bool(buttons) or keyboard[keys.SPACE]
     pressed = held and not was_held
     was_held = held
     if state != PLAY:
-        if pressed:
+        screen_wait = max(0, screen_wait - elapsed)
+        if pressed and not screen_wait:
             _play(sound[1])
             _start(ticks_ms())
         return
 
-    world.step(1, held)
-    tick = (tick + 1) & 32767
-    if not tick & 1:
-        tail_x[tail_index], tail_y[tail_index] = world.x, world.y
-        tail_index = (tail_index + 1) % TAIL
+    played = _advance_play(elapsed, held)
+    if world.reason:
+        _finish_run()
+        screen_wait = max(0, END_DELAY - (elapsed - played))
+
+
+def _advance_play(elapsed, held):
+    global warning, mote_note, hint_left
+    played = world.step(elapsed, held)
+    hint_left = max(0, hint_left - played)
     _read_score()
     events = world.events
     if events & sky.CATCH:
@@ -246,12 +288,31 @@ def update():
     if near_dawn and not warning:
         _play(sound[3])
     warning = near_dawn
-    if world.reason:
-        if DEMO_SEED is None:
-            _finish_run()
-        else:
+    return played
+
+
+def _update_demo(elapsed):
+    global demo_start, demo_played, demo_best, demo_distance
+    if demo_start is None:
+        demo_start = last_update
+    elapsed = min(elapsed, DEMO_TIME - demo_played)
+    while elapsed:
+        played = _advance_play(elapsed, None)
+        demo_played += played
+        elapsed -= played
+        if world.reason:
             demo_best = max(demo_best, score)
+            demo_distance = max(demo_distance, world.furthest)
             _start(DEMO_SEED)
+    if demo_played == DEMO_TIME:
+        wall_us = ticks_diff(last_update, demo_start)
+        rate = frames * 100000000 // wall_us
+        distance = (100 * max(demo_distance, world.furthest) + UNIT // 2) // UNIT
+        print("Slingshot Moon demo: %d seconds played, %d frames, %d.%02d average fps, "
+              "distance %d.%02d u, score %d" %
+              (demo_played // sky.SECOND, frames, rate // 100, rate % 100,
+               distance // 100, distance % 100, max(demo_best, score)))
+        quit_game()
 
 
 def _px(value):
@@ -271,9 +332,12 @@ def _stars(camera_px, dawn_left):
 
 
 def _playfield():
-    camera = world.x - ANCHOR * sky.HEIGHT // HEIGHT
+    fraction = world.fraction
+    comet_x = sky.interpolate(world.previous_x, world.x, fraction)
+    comet_y = sky.interpolate(world.previous_y, world.y, fraction)
+    camera = comet_x - ANCHOR * sky.HEIGHT // HEIGHT
     dawn = art.dawn
-    front = _px(world.dawn - camera)
+    front = _px(sky.interpolate(world.previous_dawn, world.dawn, fraction) - camera)
     if front > 0:
         dawn_solid.w = min(WIDTH, front)
         screen.draw.filled_rect(dawn_solid, DAWN_COLOR)
@@ -291,8 +355,10 @@ def _playfield():
         draw_ring(canvas, x, y, ring_px, hot)
         budget -= art.planet[planet.kind].draw(x, y, WIDTH, HEIGHT)
         if planet.moon_rate:
-            budget -= art.moon.draw(_px(planet.moon_x - camera), _px(planet.moon_y), WIDTH, HEIGHT)
-        if planet.index == 0 and world.chain == 0:
+            moon_x = sky.interpolate(planet.previous_moon_x, planet.moon_x, fraction)
+            moon_y = sky.interpolate(planet.previous_moon_y, planet.moon_y, fraction)
+            budget -= art.moon.draw(_px(moon_x - camera), _px(moon_y), WIDTH, HEIGHT)
+        if planet.index == 0 and world.chain == 0 and hint_left:
             hold_label.draw(x, y + ring_px + SMALL, 1)
     budget = min(16, budget)
     for planet in world.planets:
@@ -301,26 +367,26 @@ def _playfield():
         i = planet.index
         for mote in planet.motes:
             if budget > 0 and mote.live:
-                pic = art.motes[((tick // 10 + i) & 2) != 0]
+                pic = art.motes[((world.twinkle // 10 + i) & 2) != 0]
                 budget -= pic.draw(_px(mote.x - camera), _px(mote.y), WIDTH, HEIGHT)
             i += 1
 
     dots = world.aim(aim_x, aim_y)
     i = 0
     while i < dots:
-        x = _px(aim_x[i] - camera)
-        y = _px(aim_y[i])
+        x = ANCHOR + _px(aim_x[i] - world.x)
+        y = _px(comet_y + aim_y[i] - world.y)
         if 0 <= x < WIDTH and 0 <= y < HEIGHT:
             canvas.fill_rect(x - AIM_SIZE // 2, y - AIM_SIZE // 2, AIM_SIZE, AIM_SIZE, AIM_COLOR)
         i += 1
 
     remaining = max(0, min(TAIL, (TAIL * world.glow + sky.FULL_GLOW - 1) // sky.FULL_GLOW))
     while remaining:
-        i = (tail_index - remaining) % TAIL
+        i = (world.tail_index - remaining) % TAIL
         pic = art.tail[min(2, (remaining - 1) // 3)]
-        pic.draw(_px(tail_x[i] - camera), _px(tail_y[i]), WIDTH, HEIGHT)
+        pic.draw(_px(world.tail_x[i] - camera), _px(world.tail_y[i]), WIDTH, HEIGHT)
         remaining -= 1
-    art.comet[heading(world.vx, world.vy)].draw(ANCHOR, _px(world.y), WIDTH, HEIGHT)
+    art.comet[heading(world.vx, world.vy)].draw(ANCHOR, _px(comet_y), WIDTH, HEIGHT)
 
 
 def draw():
@@ -339,7 +405,8 @@ def draw():
         art.title.draw(WIDTH // 2, HEIGHT * 35 // 100, WIDTH, HEIGHT)
         screen.draw.text(TAGLINE, center=tag_pos, fontsize=TAG_SIZE, color=MUTED)
         screen.draw.text(best_text, center=best_pos, fontsize=LABEL, color=PALE)
-        screen.draw.text("PRESS TO START", center=press_pos, fontsize=SMALL, color=ACCENT)
+        if not screen_wait:
+            screen.draw.text("PRESS TO START", center=press_pos, fontsize=SMALL, color=ACCENT)
     else:
         _stars(0, -art.dawn.w - art.stars[1].w)
         screen.draw.text(REASONS[world.reason], center=title_pos, fontsize=LABEL, color=ACCENT)
@@ -347,7 +414,8 @@ def draw():
         screen.draw.text(best_text, center=tag_pos, fontsize=LABEL, color=MUTED)
         if new_best:
             screen.draw.text("NEW BEST", center=best_pos, fontsize=SMALL, color=PALE)
-        screen.draw.text("PRESS TO RESTART", center=press_pos, fontsize=SMALL, color=ACCENT)
+        if not screen_wait:
+            screen.draw.text("PRESS TO RESTART", center=press_pos, fontsize=SMALL, color=ACCENT)
 
 
 def open_display(title=TITLE):

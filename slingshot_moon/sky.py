@@ -5,10 +5,14 @@
 
 from math import cos, pi, sin
 
-# MicroPython can allocate even for a float addition. Positions are in 1/4096
-# units, velocities in position increments per tick, and time in 1/60 s ticks.
+# Positions are in 1/4096 units. A rule tick is 1/60 s; the elapsed-time
+# argument uses 50,000 fractions per tick, exactly three per microsecond.
 UNIT = 4096
 HEIGHT = 12 * UNIT
+TICK = 50000
+SECOND = 60 * TICK
+MAX_ELAPSED = SECOND // 10
+TAIL = 8
 GIANT, ROCK, RINGED, OCEAN, LAVA, ICE = range(6)
 PLANET_NAMES = ("planet_giant", "planet_rock", "planet_ringed", "planet_ocean", "planet_lava", "planet_ice")
 RADII = tuple((n * UNIT + 50) // 100 for n in (170, 95, 110, 120, 80, 100))
@@ -38,6 +42,10 @@ AIM_DOTS = 6
 # A 16-bit phase covers a full turn. Keep one quadrant and interpolate between samples.
 _SINE = tuple(round(UNIT * sin(i * pi / 512)) for i in range(257))
 _MOTE_ARC = tuple((round(UNIT * cos(a)), round(UNIT * sin(a))) for a in (-0.6, -0.17, 0.26))
+
+
+def interpolate(previous, current, fraction):
+    return previous + (current - previous) * fraction // TICK
 
 
 def ring_bonus(index):
@@ -86,9 +94,11 @@ class Planet:
         self.x = self.y = self.radius = self.ring = 0
         self.kind = self.visited = 0
         self.moon_rate = self.moon_angle = self.moon_x = self.moon_y = 0
+        self.previous_moon_x = self.previous_moon_y = 0
         self.motes = tuple(Mote() for _ in range(5))
 
     def move_moon(self):
+        self.previous_moon_x, self.previous_moon_y = self.moon_x, self.moon_y
         self.moon_angle = (self.moon_angle + self.moon_rate) & 65535
         distance = (self.radius + self.ring) // 2
         self.moon_x = self.x + distance * sine(self.moon_angle + 16384) // UNIT
@@ -101,6 +111,8 @@ class Sky:
     def __init__(self, seed, ahead=22 * UNIT):
         self.planets = tuple(Planet() for _ in range(PLANETS))
         self.ahead = ahead
+        self.tail_x = [0] * TAIL
+        self.tail_y = [0] * TAIL
         self.reset(seed)
 
     def reset(self, seed):
@@ -117,6 +129,13 @@ class Sky:
         self.turn = 1
         self.glow = FULL_GLOW
         self.dawn = -16 * UNIT // 10
+        self.previous_x, self.previous_y, self.previous_dawn = self.x, self.y, self.dawn
+        self.fraction = self.twinkle = self.tail_index = 0
+        i = 0
+        while i < TAIL:
+            self.tail_x[i] = self.x - (TAIL - i) * 2 * self.vx
+            self.tail_y[i] = self.y
+            i += 1
         self.furthest = 0
         self.chain = self.dust = self.score = self.reason = self.events = 0
         self.epoch = 1
@@ -167,6 +186,7 @@ class Sky:
             planet.moon_angle = self._random(65536)
             planet.moon_rate = 348 if index >= 40 and planet.kind == LAVA else 156
             planet.move_moon()
+            planet.previous_moon_x, planet.previous_moon_y = planet.moon_x, planet.moon_y
         self._scatter(planet, previous)
 
     def _scatter(self, planet, previous):
@@ -218,14 +238,29 @@ class Sky:
         planet.visited = self.epoch
         self.events |= CATCH
 
-    def step(self, dt, held):
-        """Advance by dt ticks of 1/60 second while the button is held or released."""
+    def step(self, elapsed, held):
+        """Take fixed-point elapsed time and return the portion played.
+
+        Collisions and the demo pilot run on the original rule ticks. The
+        fraction between ticks interpolates the two completed poses for draw.
+        A demo passes None so its button is sampled on each rule tick.
+        """
         self.events = 0
-        while dt > 0 and not self.reason:
-            self._advance(held)
-            dt -= 1
+        if self.reason or elapsed <= 0:
+            return 0
+        elapsed = min(elapsed, MAX_ELAPSED)
+        pending = self.fraction + elapsed
+        while pending >= TICK:
+            pending -= TICK
+            self._advance(self.demo_held() if held is None else held)
+            if self.reason:
+                self.fraction = TICK
+                return elapsed - pending
+        self.fraction = pending
+        return elapsed
 
     def _advance(self, held):
+        self.previous_x, self.previous_y, self.previous_dawn = self.x, self.y, self.dawn
         if self.orbit is not None and not held:
             self.departed = self.orbit
             self.orbit = None
@@ -255,6 +290,11 @@ class Sky:
             self.y = self.orbit.y + dy
             self.vx = (-dy * self.speed * self.turn + self.radius // 2) // self.radius
             self.vy = (dx * self.speed * self.turn + self.radius // 2) // self.radius
+
+        self.twinkle = (self.twinkle + 1) % 40
+        if not self.twinkle & 1:
+            self.tail_x[self.tail_index], self.tail_y[self.tail_index] = self.x, self.y
+            self.tail_index = (self.tail_index + 1) % TAIL
 
         self.furthest = max(self.furthest, self.x)
         self.dawn += min(218, 58 + self.furthest // 8000)

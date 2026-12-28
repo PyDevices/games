@@ -27,8 +27,9 @@ to gather stardust and stay ahead of the dawn.
   saved with gamekit's `storage` alongside a tally of how runs ended.
 
 Screens: a title (the name, "Hold to swing. Let go to fly.", the best score),
-play, and an end card (score, best, "new best" when it is) that restarts on a
-press. Set gamekit's `TITLE` and `CONTROLS` too.
+play, and an end card (score, best, "new best" when it is). The title accepts a
+press after a quarter second and the end card after half a second. Set
+gamekit's `TITLE` and `CONTROLS` too.
 
 ## The sky
 
@@ -44,7 +45,7 @@ Generated as the comet travels, never stored whole.
 - After 20 planets, some carry a moon that circles inside the ring. After 40,
   gaps widen and small fast planets appear.
 - The first three planets are laid out by hand as a tutorial: straight ahead,
-  then up, then down, with a "HOLD" hint on the first.
+  then up, then down, with a "HOLD" hint for up to 2.5 seconds on the first.
 - The same seed gives the same sky, so a test can replay a run.
 
 ## Sized to the display
@@ -63,6 +64,17 @@ scaled each frame.
   except the comet's head, which may use pre-drawn headings (16 is enough).
 - It must play at 320x240, 800x480, 1280x720 and 720x720, and in portrait
   (480x800), where the sky scrolls the same way and simply shows less ahead.
+
+### Time and frame rate
+
+The rules take fixed-point elapsed time and check collisions every 1/60 second
+of play. Drawing interpolates the comet, dawn, and moons between completed
+ticks, with one tick of visual latency. Frames longer than 100 ms contribute
+only 100 ms of play time. The tail records a point every two rule ticks.
+
+On desktop, `SLINGSHOT_FPS` caps presentation. With `SLINGSHOT_DEMO=17`, the
+pilot samples its button at rule ticks and plays for 60 seconds of simulation,
+then reports distance, score, and the observed frame rate.
 
 ## Performance budget
 
