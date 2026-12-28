@@ -71,7 +71,7 @@ else:
 _demo = env_get("SLINGSHOT_DEMO")
 DEMO_SEED = int(_demo) if _demo is not None else None
 if DEMO_SEED is None:
-    CONTROLS = [("Space / Click / Tap / A", "Hold to swing"), ("Release", "Fly")]
+    CONTROLS = [("Space / Click / Tap / A", "Hold to swing"), ("Release", "Fly"), ("Esc / < BACK", "Leave")]
 
 FRAME_US = 0
 if sys.platform in ("win32", "linux", "darwin"):
@@ -112,7 +112,7 @@ buttons = 0
 was_held = False
 best = score = chain = 0
 new_best = False
-score_label = chain_label = hold_label = None
+score_label = chain_label = hold_label = back_label = None
 title_labels = end_labels = reason_labels = ()
 warning = False
 star_x = [0] * STARS
@@ -135,6 +135,9 @@ TAG_SIZE = min(SMALL, max(8, (WIDTH - 12) // len(TAGLINE)))
 TITLE_SIZE = max(8, min(HEIGHT // 11, (WIDTH - 8) // 10))
 MARGIN = max(8, HEIGHT // 34)
 HUD_H = LABEL + 2 * MARGIN
+# BACK leaves the game from the title and end screens: a finger-sized corner.
+BACK_W = max(WIDTH // 6, 4 * LABEL)
+BACK_H = max(HUD_H, HEIGHT // 8)
 AIM_SIZE = max(2, HEIGHT // 160)
 AIM_COLOR = (250, 218, 163)
 AIM_565 = to565(*AIM_COLOR)
@@ -180,7 +183,7 @@ def _prepare():
 
 
 def _prepare_labels(canvas):
-    global score_label, chain_label, hold_label, title_labels, end_labels, reason_labels
+    global score_label, chain_label, hold_label, back_label, title_labels, end_labels, reason_labels
     direct_alpha = direct_pixels and hasattr(canvas.fb, "blit_alpha")
     score_label = CounterLabel(BASE, LABEL, PALE, direct_alpha, "SCORE ")
     chain_label = CounterLabel(BASE, LABEL, ACCENT, direct_alpha, "CHAIN x", score_label.digits)
@@ -188,6 +191,8 @@ def _prepare_labels(canvas):
     score_label.set(score)
     chain_label.set(chain if chain > 1 else None)
     hold_label.set("HOLD")
+    back_label = Label(BASE, LABEL, MUTED, direct_alpha)
+    back_label.set("< BACK")
 
     def card(text, size, color, pos):
         label = CardLabel(BASE, size, color, direct_alpha, canvas, pos)
@@ -256,8 +261,11 @@ def _finish_run():
         storage.save()
 
 
-def on_mouse_down(button):
+def on_mouse_down(pos, button):
     global buttons
+    if state != PLAY and DEMO_SEED is None and pos[0] < BACK_W and pos[1] < BACK_H:
+        quit_game()
+        return
     if 1 <= button <= 3 or button in (controls.PAD_BUTTON, controls.TOUCH_BUTTON):
         buttons |= 1 << button
 
@@ -495,11 +503,13 @@ def _draw_labels(canvas, hold_x=None, hold_y=0):
         score_label.draw(canvas, MARGIN, HUD_H // 2)
         chain_label.draw(canvas, WIDTH - MARGIN, HUD_H // 2, 2)
     elif state == TITLE_SCREEN:
+        back_label.draw(canvas, MARGIN, BACK_H // 2)
         title_labels[0].draw(canvas)
         title_labels[1].draw(canvas)
         if not screen_wait:
             title_labels[2].draw(canvas)
     else:
+        back_label.draw(canvas, MARGIN, BACK_H // 2)
         reason_labels[world.reason].draw(canvas)
         end_labels[0].draw(canvas)
         end_labels[1].draw(canvas)

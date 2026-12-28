@@ -11,9 +11,9 @@ TOUCH_BUTTON = 9
 _POS = (0, 0)
 
 
-def _button(held, number):
+def _button(held, number, pos=_POS):
     kind = ev.MOUSEBUTTONDOWN if held else ev.MOUSEBUTTONUP
-    return ev.Button(kind, _POS, number, False, None)
+    return ev.Button(kind, pos, number, False, None)
 
 
 class ButtonEvents:
@@ -21,6 +21,7 @@ class ButtonEvents:
         self.host_read = host_read
         self.touch_read = touch_read
         self.board_touch = False
+        self.touch_pos = _POS
         self.fingers = set()
         self.pads = set()
 
@@ -41,7 +42,7 @@ class ButtonEvents:
                         self.fingers.discard(event.finger_id)
                     held = self.board_touch or bool(self.fingers)
                     if held != was_held:
-                        out.append(_button(held, TOUCH_BUTTON))
+                        out.append(_button(held, TOUCH_BUTTON, event.pos))
                 elif kind in (ev.JOYBUTTONDOWN, ev.JOYBUTTONUP):
                     if event.button == 0:
                         was_held = bool(self.pads)
@@ -54,11 +55,14 @@ class ButtonEvents:
                 else:
                     out.append(event)
         if self.touch_read is not None:
-            held = bool(self.touch_read())
+            point = self.touch_read()
+            held = bool(point)
+            if held:
+                self.touch_pos = (point[0], point[1])
             if held != self.board_touch:
                 self.board_touch = held
                 if not self.fingers:
                     if out is None:
                         out = []
-                    out.append(_button(held, TOUCH_BUTTON))
+                    out.append(_button(held, TOUCH_BUTTON, self.touch_pos))
         return out
