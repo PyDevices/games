@@ -53,9 +53,10 @@ Generated as the comet travels, never stored whole.
 The game takes its field from the display it finds and draws 1:1. Nothing is
 scaled each frame.
 
-- `WIDTH` and `HEIGHT` are the display's own size. On a board that's the
-  board's display; on a desktop it's the window size asked for (default
-  800x480, any size by an argument or environment variable).
+- gamekit supplies `WIDTH` and `HEIGHT` from the display when run with
+  `size="display"`. On desktop, use `tools/play.sh [WIDTHxHEIGHT]` (default
+  800x480), or set `OMNIPYTHON_WIDTH` and `OMNIPYTHON_HEIGHT` with the desktop
+  board configuration.
 - One **unit** is `HEIGHT / 12` pixels (40 at 480, 60 at 720). Every size,
   speed and distance in the game is in units. A wider display shows more sky
   ahead, not bigger sprites.
@@ -139,7 +140,7 @@ one palette, a real tune, and a sound for everything the player does.
 
 ```
 slingshot_moon/
-  slingshot_moon.py   the game: gamekit.run("slingshot_moon.py")
+  slingshot_moon.py   the game: gamekit.run("slingshot_moon.py", size="display")
   sky.py              the generator and the rules, no drawing (tested)
   images/ sounds/ music/
   tools/              scripts that render the audio and check the art

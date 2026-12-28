@@ -35,14 +35,6 @@ from pictures import (
 )
 from records import record_end
 
-board_config = None
-if sys.platform not in ("win32", "linux", "darwin", "android", "emscripten", "webassembly"):
-    try:
-        import board_config
-    except ImportError as exc:
-        if "'board_config'" not in str(exc):
-            raise
-
 try:
     from time import sleep_us, ticks_diff, ticks_ms, ticks_us
 except ImportError:
@@ -60,13 +52,6 @@ except ImportError:
 
 
 TITLE = "Slingshot Moon"
-BOARD_DISPLAY = getattr(board_config, "display_drv", None)
-if BOARD_DISPLAY is not None:
-    WIDTH, HEIGHT = BOARD_DISPLAY.width, BOARD_DISPLAY.height
-else:
-    WIDTH, HEIGHT = (int(n) for n in env_get("SLINGSHOT_SIZE", "800x480").lower().split("x"))
-    if WIDTH <= 0 or HEIGHT <= 0:
-        raise ValueError("SLINGSHOT_SIZE must be a positive WxH")
 
 _demo = env_get("SLINGSHOT_DEMO")
 DEMO_SEED = int(_demo) if _demo is not None else None
@@ -90,10 +75,6 @@ DEMO_TIME = 60 * sky.SECOND
 # frame times without allocating boxed floats in update.
 _FRAME_TIMES = {ms / 1000: ms * (sky.SECOND // 1000) for ms in range(100)}
 UNIT = sky.UNIT
-ANCHOR = min(WIDTH * 6 // 25, HEIGHT * 11 // 60)
-ANCHOR_WORLD = ANCHOR * sky.HEIGHT // HEIGHT
-FIELD = WIDTH * sky.HEIGHT // HEIGHT
-_AHEAD = max(8 * UNIT, (WIDTH - ANCHOR) * sky.HEIGHT // HEIGHT + 2 * UNIT)
 TAIL = sky.TAIL
 STARS = 24
 SMALL_STARS = 18
@@ -102,7 +83,6 @@ MUTED = "#b7bfdd"
 ACCENT = "#f0a18c"
 TITLE_SCREEN, PLAY, END = 0, 1, 2
 
-world = sky.Sky(0, ahead=_AHEAD)
 state = TITLE_SCREEN
 screen_wait = TITLE_DELAY
 hint_left = 0
@@ -128,25 +108,45 @@ mote_notes = ()
 mote_note = 0
 sound = ()
 
-LABEL = max(8, HEIGHT // 28)
-SMALL = max(8, HEIGHT // 38)
 TAGLINE = "Hold to swing. Let go to fly."
-TAG_SIZE = min(SMALL, max(8, (WIDTH - 12) // len(TAGLINE)))
-TITLE_SIZE = max(8, min(HEIGHT // 11, (WIDTH - 8) // 10))
-MARGIN = max(8, HEIGHT // 34)
-HUD_H = LABEL + 2 * MARGIN
-# BACK leaves the game from the title and end screens: a finger-sized corner.
-BACK_W = max(WIDTH // 6, 4 * LABEL)
-BACK_H = max(HUD_H, HEIGHT // 8)
-AIM_SIZE = max(2, HEIGHT // 160)
 AIM_COLOR = (250, 218, 163)
 AIM_565 = to565(*AIM_COLOR)
-title_pos = (WIDTH // 2, HEIGHT * 29 // 100)
-moon_pos = (WIDTH // 2, HEIGHT * 42 // 100)
-tag_pos = (WIDTH // 2, HEIGHT * 56 // 100)
-best_pos = (WIDTH // 2, HEIGHT * 66 // 100)
-press_pos = (WIDTH // 2, HEIGHT * 79 // 100)
 REASONS = ("", "PLANET IMPACT", "MOON IMPACT", "LEFT THE SKY", "OUT OF GLOW", "CAUGHT BY DAWN")
+
+
+def _layout():
+    """Lay out the sky and HUD at the dimensions supplied by gamekit."""
+    global ANCHOR, ANCHOR_WORLD, FIELD, world, _PX_NUM, _PX_DEN
+    global LABEL, SMALL, TAG_SIZE, TITLE_SIZE, MARGIN, HUD_H, BACK_W, BACK_H, AIM_SIZE
+    global title_pos, moon_pos, tag_pos, best_pos, press_pos
+
+    ANCHOR = min(WIDTH * 6 // 25, HEIGHT * 11 // 60)
+    ANCHOR_WORLD = ANCHOR * sky.HEIGHT // HEIGHT
+    FIELD = WIDTH * sky.HEIGHT // HEIGHT
+    ahead = max(8 * UNIT, (WIDTH - ANCHOR) * sky.HEIGHT // HEIGHT + 2 * UNIT)
+    world = sky.Sky(0, ahead=ahead)
+
+    LABEL = max(8, HEIGHT // 28)
+    SMALL = max(8, HEIGHT // 38)
+    TAG_SIZE = min(SMALL, max(8, (WIDTH - 12) // len(TAGLINE)))
+    TITLE_SIZE = max(8, min(HEIGHT // 11, (WIDTH - 8) // 10))
+    MARGIN = max(8, HEIGHT // 34)
+    HUD_H = LABEL + 2 * MARGIN
+    # BACK leaves the game from the title and end screens: a finger-sized corner.
+    BACK_W = max(WIDTH // 6, 4 * LABEL)
+    BACK_H = max(HUD_H, HEIGHT // 8)
+    AIM_SIZE = max(2, HEIGHT // 160)
+    title_pos = (WIDTH // 2, HEIGHT * 29 // 100)
+    moon_pos = (WIDTH // 2, HEIGHT * 42 // 100)
+    tag_pos = (WIDTH // 2, HEIGHT * 56 // 100)
+    best_pos = (WIDTH // 2, HEIGHT * 66 // 100)
+    press_pos = (WIDTH // 2, HEIGHT * 79 // 100)
+
+    # Reduce the ratio once so a visible coordinate usually fits in a small int.
+    _a, _b = HEIGHT, sky.HEIGHT
+    while _b:
+        _a, _b = _b, _a % _b
+    _PX_NUM, _PX_DEN = HEIGHT // _a, sky.HEIGHT // _a
 
 
 def _prepare():
@@ -374,13 +374,6 @@ def _update_demo(elapsed):
         quit_game()
 
 
-# Reduce the ratio once so a visible coordinate usually fits in a small int.
-_a, _b = HEIGHT, sky.HEIGHT
-while _b:
-    _a, _b = _b, _a % _b
-_PX_NUM, _PX_DEN = HEIGHT // _a, sky.HEIGHT // _a
-
-
 def _px(value):
     return value * _PX_NUM // _PX_DEN
 
@@ -553,33 +546,34 @@ def draw():
         _draw_labels(canvas)
 
 
-def open_display(title=TITLE):
-    """Use the board panel or open a desktop window at the requested size."""
-    if BOARD_DISPLAY is not None:
-        return BOARD_DISPLAY
-    if sys.platform == "win32":
-        # SDL sends joystick and finger events. WinDisplay sends keyboard and mouse.
-        from displaydev.sdldisplay import SDLDisplay
-
-        return SDLDisplay(WIDTH, HEIGHT, scale=1.0, title=title)
-    from displaydev.auto import AutoDisplay
-
-    return AutoDisplay(WIDTH, HEIGHT, scale=1.0, title=title)
-
-
 def launch():
     """Run on a board or desktop with touch anywhere and gamepad A."""
     import gamekit
-    from controls import ButtonEvents
 
-    display = open_display()
-    host_read = getattr(board_config, "host_read", None) or getattr(display, "get_events", None)
+    if sys.platform == "win32" and not env_get("OMNIPYTHON_DISPLAY"):
+        # SDL sends controller and finger events on Windows.
+        from boarddev import env_set
+
+        env_set("OMNIPYTHON_DISPLAY", "sdl")
+    try:
+        import board_config
+    except ImportError as exc:
+        if "'board_config'" not in str(exc):
+            raise
+        board_config = None
+
+    host_read = getattr(board_config, "host_read", None)
     touch_read = getattr(board_config, "touch_read", None)
     table = getattr(board_config, "touch_rotation_table", None)
-    events = ButtonEvents(host_read, touch_read, display, table) if host_read or touch_read else None
-    return gamekit.run(globals(), display=display, events=events, base=BASE)
+    game = gamekit.run(__file__, size="display", start_loop=False)
+    reader = host_read or game.events
+    if reader is not None or touch_read is not None:
+        game.events = controls.ButtonEvents(reader, touch_read, game.display, table)
+    return game.mainloop()
 
 
-# A script opened through gamekit already has Actor and the other game globals.
-if __name__ == "__main__" and "Actor" not in globals():
+# A script opened through gamekit already has Actor and the display dimensions.
+if "Actor" in globals():
+    _layout()
+elif __name__ == "__main__":
     launch()

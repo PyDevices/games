@@ -8,7 +8,7 @@ screen and on a desktop:
 ```python
 import gamekit
 
-gamekit.run("slingshot_moon/slingshot_moon.py")
+gamekit.run("slingshot_moon/slingshot_moon.py", size="display")
 ```
 
 Every game takes its playing field from the display it finds and draws at that
