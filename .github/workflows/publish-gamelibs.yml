@@ -44,6 +44,27 @@ jobs:
           python -m pip install build twine
           python -m build
           python -m twine check --strict dist/*
+          python - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from tarfile import open as open_tar
+
+          (archive,) = Path("dist").glob("*.tar.gz")
+          root_files = {"LICENSE", "MANIFEST.in", "PKG-INFO", "README.md", "VERSION", "pyproject.toml", "setup.cfg"}
+          with open_tar(archive) as contents:
+              for entry in contents:
+                  if entry.isdir():
+                      continue
+                  _, *path = PurePosixPath(entry.name).parts
+                  allowed = (
+                      len(path) == 1 and path[0] in root_files
+                      or len(path) == 3 and path[:2] in (
+                          ["lib", "gamekit"],
+                          ["lib", "omnipython_gamelibs.egg-info"],
+                      )
+                  )
+                  if not entry.isfile() or not allowed:
+                      raise SystemExit(f"Unexpected file in the source distribution: {entry.name}")
+          PY
       - uses: actions/upload-artifact@v7
         with:
           name: gamelibs
