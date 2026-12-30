@@ -1,0 +1,56 @@
+name: Publish the games distribution
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release-ref:
+        description: Exact vX.Y.Z tag to retry
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.release-ref || github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Match the release tag and stage the games distribution
+        env:
+          RELEASE_REF: ${{ inputs.release-ref || github.event.release.tag_name }}
+        run: python tools/games_package.py stage build/games-package --release-ref "$RELEASE_REF"
+      - name: Build and check the wheel and source distribution
+        run: |
+          python -m pip install build twine
+          python -m build --outdir build/games-dist build/games-package
+          python -m twine check --strict build/games-dist/*
+          python tools/games_package.py check build/games-dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: games
+          path: build/games-dist/
+          if-no-files-found: error
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: games
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

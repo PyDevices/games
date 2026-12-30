@@ -15,3 +15,8 @@ The [launcher](../../games/launcher/package.json) and
 [Slingshot Moon](../../games/slingshot_moon/package.json) each install into
 `games/` and depend on `gamelibs`. Each package lists its scripts and art or
 audio with paths relative to its own manifest.
+
+The separate `omnipython-games` distribution installs the launcher and
+Slingshot Moon for CPython. It uses the file lists in those same manifests and
+depends on `omnipython-gamelibs`. See [Play on a desktop](../get-started/play-on-desktop.md)
+for the install and launch commands.

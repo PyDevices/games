@@ -14,8 +14,9 @@ gamekit.run("games/slingshot_moon/slingshot_moon.py", size="display")
 See [Gamekit packages](docs/how-it-works/gamekit-packaging.md) to build the
 wheel or prepare packages for the board library index.
 
-Browse installed games with `python -m games.launcher.menu`. To play
-Slingshot Moon in desktop MicroPython, use [play.sh](games/slingshot_moon/tools/play.sh).
+[Install and play on a desktop](docs/get-started/play-on-desktop.md) with
+CPython. To play Slingshot Moon in desktop MicroPython, use
+[play.sh](games/slingshot_moon/tools/play.sh).
 
 Every game takes its playing field from the display it finds and draws at that
 size, so nothing is scaled each frame.
