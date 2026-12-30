@@ -1,0 +1,108 @@
+name: Gamekit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SDL_VIDEODRIVER: dummy
+  SDL_AUDIODRIVER: dummy
+  OMNIPYTHON_SOURCE: ${{ github.workspace }}/build/test-deps/omnipython
+  OMNIPYTHON_GAMEKIT_PYGRAPHICS: ${{ github.workspace }}/build/test-deps/pygraphics/lib
+
+jobs:
+  gamekit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/checkout@v7
+        with:
+          repository: PyDevices/omnipython
+          ref: ebdced8d3f9909d5676505a1e7ea7fef893765fc
+          path: build/test-deps/omnipython
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: PyDevices/pygraphics
+          ref: 24af7bae4b11d8a534a215daee1b31fba4b52505
+          path: build/test-deps/pygraphics
+          persist-credentials: false
+
+      - name: Install desktop test dependencies
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libsdl2-2.0-0 ffmpeg fonts-dejavu-core
+          python -m pip install build mypy pillow resvg-py freetype-py "omnipython-pygraphics>=0.4.0" "omnipython-audiodsp==0.7.0"
+
+      - name: Test CPython with the published pygraphics and native audio
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -p 'test_gamekit*.py' -k Audio -k FileVoices -k test_mono_compressed_sounds_mix_to_stereo -v 2>&1 | tee "$RUNNER_TEMP/audio.log"
+          if grep -Eq 'skipped' "$RUNNER_TEMP/audio.log"; then exit 1; fi
+
+      - name: Check the type stubs
+        timeout-minutes: 5
+        env:
+          MYPYPATH: ${{ env.OMNIPYTHON_SOURCE }}/lib
+          PYTHONPATH: ${{ github.workspace }}/lib:${{ env.OMNIPYTHON_SOURCE }}/lib:${{ env.OMNIPYTHON_SOURCE }}/utils
+        run: python -m mypy.stubtest gamekit
+
+      - name: Build and exercise the desktop distribution
+        timeout-minutes: 5
+        run: |
+          python -m build --outdir "$RUNNER_TEMP/dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/wheel-install" "$RUNNER_TEMP/dist/"*.whl
+          PYTHONPATH="$RUNNER_TEMP/wheel-install:$OMNIPYTHON_SOURCE/lib:$OMNIPYTHON_SOURCE/utils" \
+            python tools/check_gamekit_wheel.py "$RUNNER_TEMP/wheel-install"
+
+      - uses: actions/checkout@v7
+        with:
+          repository: PyDevices/audiodsp
+          ref: v0.6.21rc3
+          path: build/test-deps/audiodsp
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: micropython/micropython
+          ref: v1.29.0
+          path: build/test-deps/micropython
+          persist-credentials: false
+
+      - name: Build Unix MicroPython with the audio pump
+        timeout-minutes: 10
+        working-directory: build/test-deps
+        run: |
+          (cd audiodsp && ./scripts/fetch_deps.sh)
+          make -C micropython/mpy-cross -j2
+          make -C micropython/ports/unix submodules
+          make -C micropython/ports/unix -j2 USER_C_MODULES="$PWD"
+          curl -fsSL https://github.com/PyDevices/omnipython-builds/releases/download/pngio-v0.1.0/pngio-x64.mpy \
+            -o "$OMNIPYTHON_GAMEKIT_PYGRAPHICS/pngio.mpy"
+
+      - name: Run Gamekit on CPython and Unix MicroPython
+        timeout-minutes: 5
+        env:
+          OMNIPYTHON_MICROPYTHON: ${{ github.workspace }}/build/test-deps/micropython/ports/unix/build-standard/micropython
+          OMNIPYTHON_REQUIRE_MICROPYTHON: "1"
+          PYTHONPATH: ${{ env.OMNIPYTHON_GAMEKIT_PYGRAPHICS }}
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -p 'test_gamekit*.py' -v 2>&1 | tee "$RUNNER_TEMP/gamekit.log"
+          if grep -Eq '^test_.*\((test_gamekit\.(Batched|MicroPythonGame)|test_gamekit_no_file\.NoFileOnMicroPython).*skipped' "$RUNNER_TEMP/gamekit.log"; then exit 1; fi
