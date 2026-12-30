@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.release-ref || github.event.release.tag_name }}
+          ref: ${{ github.ref }}
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
