@@ -1,0 +1,18 @@
+# After editing these requirements, run python tools/dependency_floors.py prepare.
+# Run python tools/dependency_floors.py check to verify the generated files.
+
+[build]
+python = "3.11"
+requirements = ["setuptools>=77"]
+
+[gamelibs]
+requirements = ["omnipython>=0.11.0"]
+pygraphics = "omnipython-pygraphics>=0.4.0"
+audio = ["omnipython-audiodsp>=0.7.0"]
+
+[games]
+requirements = ["omnipython-gamelibs>=0.11.0"]
+
+[ci]
+# The published native audio test uses an exact version independently of the audio extra.
+audio-pin = "omnipython-audiodsp==0.7.0"
