@@ -56,13 +56,6 @@ jobs:
           python -m unittest discover -s tests -p 'test_gamekit*.py' -k Audio -k FileVoices -k test_mono_compressed_sounds_mix_to_stereo -v 2>&1 | tee "$RUNNER_TEMP/audio.log"
           if grep -Eq 'skipped' "$RUNNER_TEMP/audio.log"; then exit 1; fi
 
-      - name: Check the type stubs
-        timeout-minutes: 5
-        env:
-          MYPYPATH: ${{ env.OMNIPYTHON_SOURCE }}/lib
-          PYTHONPATH: ${{ github.workspace }}/lib:${{ env.OMNIPYTHON_SOURCE }}/lib:${{ env.OMNIPYTHON_SOURCE }}/utils
-        run: python -m mypy.stubtest gamekit
-
       - name: Build and exercise the desktop distribution
         timeout-minutes: 5
         run: |
@@ -70,6 +63,13 @@ jobs:
           python -m pip install --no-deps --target "$RUNNER_TEMP/wheel-install" "$RUNNER_TEMP/dist/"*.whl
           PYTHONPATH="$RUNNER_TEMP/wheel-install:$OMNIPYTHON_SOURCE/lib:$OMNIPYTHON_SOURCE/utils" \
             python tools/check_gamekit_wheel.py "$RUNNER_TEMP/wheel-install"
+
+      - name: Check the installed type stubs
+        timeout-minutes: 5
+        run: |
+          MYPYPATH="$OMNIPYTHON_SOURCE/lib" \
+            PYTHONPATH="$RUNNER_TEMP/wheel-install:$OMNIPYTHON_SOURCE/lib:$OMNIPYTHON_SOURCE/utils" \
+            python -m mypy.stubtest gamekit
 
       - uses: actions/checkout@v7
         with:

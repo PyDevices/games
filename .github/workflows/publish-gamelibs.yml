@@ -49,7 +49,8 @@ jobs:
           from tarfile import open as open_tar
 
           (archive,) = Path("dist").glob("*.tar.gz")
-          root_files = {"LICENSE", "MANIFEST.in", "PKG-INFO", "README.md", "VERSION", "pyproject.toml", "setup.cfg"}
+          root_files = {"LICENSE", "MANIFEST.in", "PKG-INFO", "README.md", "VERSION",
+                        "pyproject.toml", "setup.cfg", "setup.py"}
           with open_tar(archive) as contents:
               for entry in contents:
                   if entry.isdir():
@@ -57,10 +58,9 @@ jobs:
                   _, *path = PurePosixPath(entry.name).parts
                   allowed = (
                       len(path) == 1 and path[0] in root_files
-                      or len(path) == 3 and path[:2] in (
-                          ["lib", "gamekit"],
-                          ["lib", "omnipython_gamelibs.egg-info"],
-                      )
+                      or path == ["packaging", "gamelibs", "gamekit.py"]
+                      or len(path) == 3 and path[:2] == ["lib", "gamekit"]
+                      or len(path) == 4 and path[:3] == ["packaging", "gamelibs", "omnipython_gamelibs.egg-info"]
                   )
                   if not entry.isfile() or not allowed:
                       raise SystemExit(f"Unexpected file in the source distribution: {entry.name}")

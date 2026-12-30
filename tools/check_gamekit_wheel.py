@@ -5,6 +5,7 @@
 """Run a frame from an installed gamekit wheel with the desktop stand-ins."""
 
 import enum
+from importlib import import_module
 from importlib.metadata import distribution
 from pathlib import Path
 import sys
@@ -26,14 +27,32 @@ class Display:
 
 
 installdir = Path(sys.argv[1]).resolve()
-assert Path(gamekit.__file__).is_relative_to(installdir)
-assert Path(enum.__file__).parent == Path(sysconfig.get_path("stdlib"))
-files = distribution("omnipython-gamelibs").files
-assert {str(path).split("/")[0] for path in files if ".dist-info/" not in str(path)} == {"gamekit"}
-for path in ("__init__.pyi", "_pygame_standin.py", "py.typed"):
-    assert (installdir / "gamekit" / path).is_file()
+root = Path(__file__).resolve().parents[1]
+source = root / "lib" / "gamekit"
+payload = {"gamekit.py": root / "packaging" / "gamelibs" / "gamekit.py"}
+payload.update({f"_omnipython_gamelibs/{path.name}": path for path in source.glob("*.py")})
+payload.update({f"gamekit-stubs/{path.name}": path for path in source.glob("*.pyi")})
+payload["gamekit-stubs/py.typed"] = source / "py.typed"
+files = {
+    path.as_posix() for path in distribution("omnipython-gamelibs").files
+    if not path.parts[0].endswith(".dist-info") and "__pycache__" not in path.parts
+}
+assert files == payload.keys(), (sorted(payload.keys() - files), sorted(files - payload.keys()))
+for name, origin in payload.items():
+    assert (installdir / name).read_bytes() == origin.read_bytes(), name
 
-with TemporaryDirectory(dir=installdir) as folder:
+engine = installdir / "_omnipython_gamelibs"
+assert Path(gamekit.__file__) == engine / "__init__.py"
+assert gamekit.__spec__.name == gamekit.__package__ == "gamekit"
+assert gamekit.__spec__.submodule_search_locations == [str(engine)]
+for path in source.glob("*.py"):
+    if path.stem != "__init__":
+        module = import_module(f"gamekit.{path.stem}")
+        assert Path(module.__file__) == engine / path.name
+        assert module.__spec__.name == f"gamekit.{path.stem}"
+assert Path(enum.__file__).parent == Path(sysconfig.get_path("stdlib"))
+
+with TemporaryDirectory() as folder:
     script = Path(folder) / "game.py"
     script.write_text(
         'import pgzrun, pgzero, pygame\n'

@@ -18,12 +18,18 @@ dependencies = [
 audio = ["omnipython-audiodsp>=0.7.0"]
 
 [tool.setuptools]
-packages = ["gamekit"]
-package-dir = {"" = "lib"}
+# Legacy Desktop owns gamekit/. The public module loads the relocated wheel
+# engine, and type checkers find its stubs through the PEP 561 package name.
+packages = ["_omnipython_gamelibs", "gamekit-stubs"]
+py-modules = ["gamekit"]
+package-dir = {"" = "packaging/gamelibs", _omnipython_gamelibs = "lib/gamekit", "gamekit-stubs" = "lib/gamekit"}
 include-package-data = false
 
 [tool.setuptools.dynamic]
 version = {file = "VERSION"}
 
 [tool.setuptools.package-data]
-gamekit = ["*.pyi", "py.typed"]
+"gamekit-stubs" = ["*.pyi", "py.typed"]
+
+[tool.setuptools.exclude-package-data]
+_omnipython_gamelibs = ["*.pyi", "py.typed"]

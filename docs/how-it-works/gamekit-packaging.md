@@ -1,9 +1,10 @@
 # Gamekit packages
 
 Build `omnipython-gamelibs` from the checkout with `python -m build`. The
-wheel installs the `gamekit` package from [lib/gamekit](../../lib/gamekit),
-including its type stubs and the internal pygame stand-in that `gamekit.run()`
-offers to desktop games.
+wheel installs the engine from [lib/gamekit](../../lib/gamekit) under a
+private directory so upgrading OmniPython Desktop 0.10.0 cannot delete its
+files. It loads the engine as `gamekit` and installs its existing type stubs
+under `gamekit-stubs` for type checkers.
 
 The board library index uses [lib/manifest.py](../../lib/manifest.py) for
 `gamelibs` and [the compatibility manifest](../../packages/gamelibs-compat/manifest.py)
