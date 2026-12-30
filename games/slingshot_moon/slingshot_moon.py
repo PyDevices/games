@@ -572,8 +572,33 @@ def launch():
     return game.mainloop()
 
 
+def _set_desktop_score_path():
+    from pathlib import Path
+
+    home = Path.home()
+    if sys.platform == "win32":
+        root = Path(env_get("LOCALAPPDATA") or home / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        root = home / "Library" / "Application Support"
+    else:
+        configured = Path(env_get("XDG_DATA_HOME") or "")
+        root = configured if configured.is_absolute() else home / ".local" / "share"
+
+    folder = root / "omnipython-games"
+    folder.mkdir(parents=True, exist_ok=True)
+    score_path = folder / "slingshot_moon.json"
+    if not score_path.exists():
+        # Carry over scores from desktop checkouts on their next save.
+        storage.path = BASE + "/slingshot_moon.json"
+        storage.load()
+    storage.path = str(score_path)
+
+
 # A script opened through gamekit already has Actor and the display dimensions.
 if "Actor" in globals():
+    if (sys.implementation.name == "cpython" and
+            sys.platform in ("linux", "darwin", "win32") and storage.path is None):
+        _set_desktop_score_path()
     _layout()
 elif __name__ == "__main__":
     launch()

@@ -15,7 +15,8 @@ def test_field_uses_display_size(monkeypatch):
     # Load the layout without the optional graphics and audio dependencies.
     monkeypatch.setitem(sys.modules, "boarddev", SimpleNamespace(env_get=lambda name, default=None: default))
     monkeypatch.setitem(sys.modules, "gamekit", SimpleNamespace(
-        exit=None, keyboard=None, keys=None, music=None, screen=None, sounds=None, storage=None,
+        exit=None, keyboard=None, keys=None, music=None, screen=None, sounds=None,
+        storage=SimpleNamespace(path="score.json"),
     ))
     monkeypatch.setitem(sys.modules, "gamekit.colors", SimpleNamespace(to565=lambda *rgb: 0))
     monkeypatch.setitem(sys.modules, "inputevents", SimpleNamespace())

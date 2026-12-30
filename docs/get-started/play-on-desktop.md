@@ -20,3 +20,5 @@ python -m games.slingshot_moon.slingshot_moon
 
 On a keyboard, press Space to dismiss the controls card. Hold Space to swing
 and release it to fly. Press Esc to leave.
+
+Slingshot Moon keeps scores in your user data folder so they survive game updates.
