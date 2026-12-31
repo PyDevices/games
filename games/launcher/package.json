@@ -1,0 +1,40 @@
+{
+  "description": "PyDevices Games",
+  "target": "games",
+  "urls": [
+    [
+      "__init__.py",
+      "../__init__.py"
+    ],
+    [
+      "launcher/__init__.py",
+      "__init__.py"
+    ],
+    [
+      "launcher/app.json",
+      "app.json"
+    ],
+    [
+      "launcher/catalog.py",
+      "catalog.py"
+    ],
+    [
+      "launcher/layout.py",
+      "layout.py"
+    ],
+    [
+      "launcher/menu.py",
+      "menu.py"
+    ],
+    [
+      "launcher/placeholder_thumbnail.svg",
+      "placeholder_thumbnail.svg"
+    ]
+  ],
+  "deps": [
+    [
+      "gamelibs",
+      "latest"
+    ]
+  ]
+}

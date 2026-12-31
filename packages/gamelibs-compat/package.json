@@ -1,0 +1,27 @@
+{
+  "urls": [
+    [
+      "pgzrun.py",
+      "pgzrun.py"
+    ],
+    [
+      "enum.py",
+      "enum.py"
+    ],
+    [
+      "pgzero/__init__.py",
+      "pgzero/__init__.py"
+    ],
+    [
+      "pygame/__init__.py",
+      "pygame/__init__.py"
+    ]
+  ],
+  "deps": [
+    [
+      "gamelibs",
+      "latest"
+    ]
+  ],
+  "version": "0.11.0"
+}

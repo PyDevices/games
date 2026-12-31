@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "omnipython-gamelibs"
+dynamic = ["version"]
+description = "A small game engine in the shape of Pygame Zero"
+readme = "lib/gamekit/README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "omnipython>=0.11.0",
+    "omnipython-pygraphics>=0.4.0",
+]
+
+[project.optional-dependencies]
+audio = ["omnipython-audiodsp>=0.7.0"]
+
+[tool.setuptools]
+# Legacy Desktop owns gamekit/. The public module loads the relocated wheel
+# engine, and type checkers find its stubs through the PEP 561 package name.
+packages = ["_omnipython_gamelibs", "gamekit-stubs"]
+py-modules = ["gamekit"]
+package-dir = {"" = "packaging/gamelibs", _omnipython_gamelibs = "lib/gamekit", "gamekit-stubs" = "lib/gamekit"}
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = {file = "VERSION"}
+
+[tool.setuptools.package-data]
+"gamekit-stubs" = ["*.pyi", "py.typed"]
+
+[tool.setuptools.exclude-package-data]
+_omnipython_gamelibs = ["*.pyi", "py.typed"]

@@ -1,0 +1,7 @@
+[gamelibs]
+top-level = true
+index-deps = ["omnipython", "displaydev", "pygraphics"]
+
+[gamelibs-compat]
+top-level = true
+index-deps = ["gamelibs"]

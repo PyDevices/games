@@ -31,7 +31,7 @@ jobs:
       - name: CPython
         run: |
           python -m pip install pytest
-          python -m pytest -q slingshot_moon/tests launcher/tests
+          python -m pytest -q games/slingshot_moon/tests games/launcher/tests
 
       - name: Unix MicroPython from omnipython ${{ env.OMNIPYTHON_INTERPRETERS }}
         env:
@@ -46,5 +46,5 @@ jobs:
           chmod +x micropython
 
       - name: MicroPython
-        working-directory: slingshot_moon
+        working-directory: games/slingshot_moon
         run: timeout 120 "$RUNNER_TEMP/mp/micropython" tests/run_micropython.py
