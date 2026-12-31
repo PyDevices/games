@@ -1,5 +1,7 @@
 [build-system]
+# Build requirements from dependency-floors.toml
 requires = ["setuptools>=77"]
+# End build requirements
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,15 +9,14 @@ name = "omnipython-gamelibs"
 dynamic = ["version"]
 description = "A small game engine in the shape of Pygame Zero"
 readme = "lib/gamekit/README.md"
-requires-python = ">=3.11"
 license = "MIT"
-dependencies = [
-    "omnipython>=0.11.0",
-    "omnipython-pygraphics>=0.4.0",
-]
+# Requirements from dependency-floors.toml
+requires-python = ">=3.11"
+dependencies = ["omnipython>=0.11.0", "omnipython-pygraphics>=0.4.0"]
 
 [project.optional-dependencies]
 audio = ["omnipython-audiodsp>=0.7.0"]
+# End requirements
 
 [tool.setuptools]
 # Legacy Desktop owns gamekit/. The public module loads the relocated wheel

@@ -1,6 +1,10 @@
 # Play on a desktop
 
+<!-- Requirements from dependency-floors.toml -->
+
 Install the games and the OmniPython desktop runtime with Python 3.11 or newer.
+
+<!-- End requirements -->
 
 ```sh
 python -m pip install omnipython-desktop omnipython-games

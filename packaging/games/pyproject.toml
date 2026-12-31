@@ -1,5 +1,7 @@
 [build-system]
+# Build requirements from dependency-floors.toml
 requires = ["setuptools>=77"]
+# End build requirements
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,9 +9,11 @@ name = "omnipython-games"
 dynamic = ["version"]
 description = "The PyDevices Games launcher and Slingshot Moon"
 readme = "README.md"
-requires-python = ">=3.11"
 license = "MIT"
+# Requirements from dependency-floors.toml
+requires-python = ">=3.11"
 dependencies = ["omnipython-gamelibs>=0.11.0"]
+# End requirements
 
 [project.urls]
 Repository = "https://github.com/PyDevices/games"

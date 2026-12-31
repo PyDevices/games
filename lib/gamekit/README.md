@@ -7,7 +7,11 @@ screen and on a desktop. Your game's `WIDTH` and `HEIGHT`
 are scaled to the screen it finds and centred with black bars, so one script
 fits a 320x240 panel and a 1280x800 one.
 
+<!-- Requirements from dependency-floors.toml -->
+
 On Linux and Windows, install with CPython 3.11 or later:
+
+<!-- End requirements -->
 
 ```sh
 pip install omnipython-gamelibs omnipython-desktop

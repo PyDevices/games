@@ -1,0 +1,3 @@
+# Requirements from dependency-floors.toml
+omnipython-pygraphics>=0.4.0
+omnipython-audiodsp==0.7.0
