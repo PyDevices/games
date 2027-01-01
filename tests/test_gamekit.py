@@ -2289,6 +2289,128 @@ class Input(unittest.TestCase):
         self.assertEqual(pad.drop(2), [(gamekit.keys.SPACE, False)])
         self.assertEqual(pad.feed(ev.JoyButtonDown(ev.JOYBUTTONDOWN, 1, 0)), [(gamekit.keys.SPACE, True)])
 
+    def test_board_app_polls_gamepads_and_releases_disconnected_keys(self):
+        display = FakeDisplay()
+        # Older inputevents has no name for SDL's device removal event.
+        removed = types.SimpleNamespace(type=0x606, instance_id=-1)
+        batches = iter([
+            [ev.JoyButtonDown(ev.JOYBUTTONDOWN, -1, 0), ev.JoyButtonDown(ev.JOYBUTTONDOWN, -2, 0),
+             ev.JoyHatMotion(ev.JOYHATMOTION, -1, 0, (-1, 0))],
+            [removed],
+            [ev.JoyButtonUp(ev.JOYBUTTONUP, -2, 0)],
+        ])
+
+        def poll():
+            self.assertFalse(app.gamepad_pointer)
+            return next(batches)
+
+        app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=poll)
+        modules = {"board_config": types.SimpleNamespace(display_drv=display),
+                   "appdev": types.SimpleNamespace(App=types.SimpleNamespace(current=lambda: app))}
+        held, released = [], []
+
+        def update(dt):
+            held.append((gamekit.keyboard.space, gamekit.keyboard.left))
+
+        with patch.dict(sys.modules, modules):
+            gamekit.run({"update": update, "on_key_up": lambda key: released.append(key)}, frames=3)
+        self.assertEqual(held, [(True, True), (True, False), (False, False)])
+        self.assertEqual(released, [gamekit.keys.LEFT, gamekit.keys.SPACE])
+        self.assertIs(app.gamepad_pointer, True)
+
+    def test_board_app_restores_pointer_after_poll_raises(self):
+        display = FakeDisplay()
+
+        def poll():
+            self.assertFalse(app.gamepad_pointer)
+            raise RuntimeError("poll failed")
+
+        app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=poll)
+        modules = {"board_config": types.SimpleNamespace(display_drv=display),
+                   "appdev": types.SimpleNamespace(App=types.SimpleNamespace(current=lambda: app))}
+        with patch.dict(sys.modules, modules), self.assertRaisesRegex(RuntimeError, "poll failed"):
+            gamekit.run({}, frames=1)
+        self.assertIs(app.gamepad_pointer, True)
+
+    def test_standalone_board_game_opens_and_quits_its_input_app(self):
+        display = FakeDisplay()
+        display.quit = unittest.mock.Mock()
+        started = []
+
+        class App:
+            gamepad_pointer = True
+
+            @staticmethod
+            def current():
+                return None
+
+            def __init__(self, board, *, displays, refresh_period):
+                self.primary = displays[0]
+                self.quit_requested = False
+                started.append(self)
+
+            def poll(self):
+                return [ev.JoyButtonDown(ev.JOYBUTTONDOWN, 0, 0)]
+
+            def request_quit(self):
+                self.quit_requested = True
+                quit_display = getattr(self.primary, "quit", None)
+                if quit_display is not None:
+                    quit_display()
+
+        modules = {"board_config": types.SimpleNamespace(display_drv=display),
+                   "appdev": types.SimpleNamespace(App=App)}
+        with patch.dict(sys.modules, modules):
+            gamekit.run({}, frames=1)
+        app, = started
+        self.assertTrue(gamekit.keyboard.space)
+        self.assertIs(app.gamepad_pointer, True)
+        self.assertTrue(app.quit_requested)
+        self.assertEqual((app.primary.width, app.primary.height), (display.width, display.height))
+        display.quit.assert_not_called()
+
+    def test_board_without_gamepad_pointer_keeps_its_panel_events(self):
+        display = FakeDisplay(100, 100)
+        app = types.SimpleNamespace(primary=display, poll=unittest.mock.Mock())
+        modules = {"board_config": types.SimpleNamespace(display_drv=display, touch_read=lambda: (10, 20)),
+                   "appdev": types.SimpleNamespace(App=types.SimpleNamespace(current=lambda: app))}
+        hits = []
+        with patch.dict(sys.modules, modules):
+            gamekit.run({"WIDTH": 100, "HEIGHT": 100, "on_mouse_down": lambda pos: hits.append(pos)}, frames=1)
+        self.assertEqual(hits, [(10, 20)])
+        self.assertFalse(hasattr(app, "gamepad_pointer"))
+        app.poll.assert_not_called()
+
+    def test_desktop_display_remains_the_gamepad_event_source(self):
+        display = FakeDisplay()
+        display.get_events = lambda: [ev.JoyButtonDown(ev.JOYBUTTONDOWN, 0, 0)]
+        app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=unittest.mock.Mock())
+        modules = {"board_config": types.SimpleNamespace(display_drv=display),
+                   "appdev": types.SimpleNamespace(App=types.SimpleNamespace(current=lambda: app))}
+        with patch.dict(sys.modules, modules):
+            gamekit.run({}, display=display, frames=1)
+        self.assertTrue(gamekit.keyboard.space)
+        self.assertIs(app.gamepad_pointer, True)
+        app.poll.assert_not_called()
+
+    def test_single_finger_board_app_still_maps_touch_to_keys(self):
+        from appdev.devices import Touch
+
+        display = FakeDisplay(100, 100)
+        samples = iter([((10, 20),), ((80, 80),), ()])
+        touch = Touch(lambda: next(samples), display=display)
+        app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=touch.poll, touch_dev=touch)
+        modules = {"board_config": types.SimpleNamespace(display_drv=display),
+                   "appdev": types.SimpleNamespace(App=types.SimpleNamespace(current=lambda: app))}
+        held = []
+
+        def update(dt):
+            held.append((gamekit.keyboard.left, gamekit.keyboard.space))
+
+        with patch.dict(sys.modules, modules):
+            gamekit.run({"update": update}, touch=True, frames=3)
+        self.assertEqual(held, [(True, False), (False, True), (False, False)])
+
     def test_touch_maps_to_keys(self):
         game = self.make(touch=True)
         game.handle_event(ev.Finger(ev.FINGERDOWN, (0.1, 0.5), 1, None))
@@ -4684,6 +4806,43 @@ class MicroPythonGame(unittest.TestCase):
         extra = next(ln for ln in lines if ln.startswith("EXTRA")).split()
         # The PNG's second pixel column is transparent, the WAV is 100 ms, and the Enum works unmetaclassed.
         self.assertEqual(extra[1:], ["255", "0", "100", "PLAY", "2", "True"])
+
+    def test_board_app_gamepad_on_micropython(self):
+        script = """
+import sys
+import gamekit
+import inputevents as ev
+
+class Display:
+    width, height = 32, 32
+
+    def blit_rect(self, buf, x, y, w, h):
+        pass
+
+class App:
+    primary = Display()
+    gamepad_pointer = True
+
+    @staticmethod
+    def current():
+        return app
+
+    def poll(self):
+        assert not self.gamepad_pointer
+        return [ev.JoyButtonDown(ev.JOYBUTTONDOWN, -1, 0)]
+
+app = App()
+class AppModule:
+    pass
+AppModule.App = App
+class Board:
+    display_drv = app.primary
+sys.modules["appdev"] = AppModule
+sys.modules["board_config"] = Board
+gamekit.run({}, frames=1)
+print("PAD", gamekit.keyboard.space, app.gamepad_pointer)
+"""
+        self.assertIn("PAD True True", self.run_script({"run.py": script}, "run.py"))
 
     def test_display_size_and_sized_actor_on_micropython(self):
         script = """

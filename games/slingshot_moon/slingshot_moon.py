@@ -266,7 +266,7 @@ def on_mouse_down(pos, button):
     if DEMO_SEED is None and controls.leaves(pos, state == PLAY, BACK_W, BACK_H):
         quit_game()
         return
-    if 1 <= button <= 3 or button in (controls.PAD_BUTTON, controls.TOUCH_BUTTON):
+    if 1 <= button <= 3 or button == controls.TOUCH_BUTTON:
         buttons |= 1 << button
 
 
@@ -555,20 +555,9 @@ def launch():
         from boarddev import env_set
 
         env_set("OMNIPYTHON_DISPLAY", "sdl")
-    try:
-        import board_config
-    except ImportError as exc:
-        if "'board_config'" not in str(exc):
-            raise
-        board_config = None
-
-    host_read = getattr(board_config, "host_read", None)
-    touch_read = getattr(board_config, "touch_read", None)
-    table = getattr(board_config, "touch_rotation_table", None)
     game = gamekit.run(__file__, size="display", start_loop=False)
-    reader = host_read or game.events
-    if reader is not None or touch_read is not None:
-        game.events = controls.ButtonEvents(reader, touch_read, game.display, table)
+    if game.events is not None:
+        game.events = controls.ButtonEvents(game.events, None)
     return game.mainloop()
 
 

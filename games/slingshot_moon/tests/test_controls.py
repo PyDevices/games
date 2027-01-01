@@ -76,3 +76,11 @@ def test_back_corner_leaves_only_off_the_play_screen():
     assert not controls.leaves((10, 10), True, 100, 60)
     assert not controls.leaves((150, 10), False, 100, 60)
     assert not controls.leaves((10, 70), False, 100, 60)
+
+
+def test_pad_buttons_go_to_gamekits_key_map():
+    button = namedtuple("JoyButton", "type instance_id button")
+    down = button(ev.JOYBUTTONDOWN, -1, 0)
+    up = button(ev.JOYBUTTONUP, -1, 0)
+    events = controls.ButtonEvents(touches([down, up]), None)
+    assert events() == [down, up]

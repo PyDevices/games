@@ -132,11 +132,9 @@ game = run("game.py", gamepad=pad, start_loop=False)
 Pass `gamepad=None` to disable pad-to-key mapping. A pad button can still
 dismiss the controls card.
 
-When your host detects a disconnection, call `game.gamepad.drop(instance_id)`
-on the active map. It returns a `(code, False)` pair for each key released by
-that disconnection. For each pair, pass a key-up event to
-`game.handle_event(inputevents.Key(inputevents.KEYUP, "", code, 0, 0, None))`
-so the keyboard state and the game's key-up hook receive the release.
+Gamekit releases the mapped keys when it receives a `JOYDEVICEREMOVED` event.
+If your host supplies events, pass that event to `game.handle_event()` with
+the disconnected pad's `instance_id`.
 
 ## Finish a game from your own loop
 
