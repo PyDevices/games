@@ -116,6 +116,10 @@ mouse = Mouse()
 
 _DEADZONE = 0.5
 _JOYDEVICEREMOVED = getattr(ev, "JOYDEVICEREMOVED", 0x606)  # SDL2's value on older inputevents
+_PAD_EVENTS = (
+    ev.JOYAXISMOTION, ev.JOYBUTTONDOWN, ev.JOYBUTTONUP, ev.JOYHATMOTION,
+    getattr(ev, "JOYDEVICEADDED", 0x605), _JOYDEVICEREMOVED,
+)
 
 
 class GamepadMap:
@@ -235,6 +239,36 @@ class TouchMap:
                     self._held[fid] = code
                     out.append((code, True))
         return out
+
+
+class _AppGamepadEvents:
+    """Collect pad events dispatched by the launcher while the game is running."""
+
+    def __init__(self, app, poll):
+        self._app = app
+        self._poll = poll
+        self._pending = []
+        self._callback = self._remember
+        app.on(_PAD_EVENTS, self._callback)
+
+    def _remember(self, event):
+        self._pending.append(event)
+
+    def __call__(self):
+        batch = self._poll() or []
+        pending = self._pending
+        if not pending:
+            return batch
+        self._pending = []
+        # LVGL's timer can dispatch pad events before App.poll collects its batch.
+        # Events dispatched by App.poll itself are already in that batch.
+        seen = {id(event) for event in batch}
+        early = [event for event in pending if id(event) not in seen]
+        return early + batch if early else batch
+
+    def close(self):
+        self._app.off(_PAD_EVENTS, self._callback)
+        self._pending.clear()
 
 
 class _AppTouchEvents:

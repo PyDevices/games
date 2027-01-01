@@ -2018,6 +2018,53 @@ class ControlsCard(unittest.TestCase):
         game.step()
         self.assertEqual(game.frames, 1)
 
+    def test_one_board_pad_press_dismisses_slingshot_moons_card(self):
+        moon = ROOT / "games" / "slingshot_moon"
+        with patch.object(sys, "path", [str(moon)] + sys.path):
+            from controls import ButtonEvents
+
+        for button in (0, 7, 14):
+            with self.subTest(button=button):
+                display = FakeDisplay()
+                pending = [ev.JoyButtonDown(ev.JOYBUTTONDOWN, -1, button)]
+                callbacks = {}
+
+                def subscribe(kinds, callback):
+                    for kind in kinds:
+                        callbacks[kind] = callback
+
+                def unsubscribe(kinds, callback):
+                    for kind in kinds:
+                        self.assertIs(callbacks.pop(kind), callback)
+
+                def poll():
+                    self.assertFalse(app.gamepad_pointer)
+                    batch = pending[:]
+                    pending.clear()
+                    for event in batch:
+                        if event.type in callbacks:
+                            callbacks[event.type](event)
+                    # The LVGL timer dispatched this batch inside App.poll().
+                    return []
+
+                app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=poll,
+                                            on=subscribe, off=unsubscribe)
+                modules = {"board_config": types.SimpleNamespace(display_drv=display),
+                           "appdev": types.SimpleNamespace(App=types.SimpleNamespace(current=lambda: app))}
+                with patch.dict(sys.modules, modules):
+                    game = gamekit.run({"CONTROLS": []}, start_loop=False)
+                try:
+                    game.events = ButtonEvents(game.events, None)
+                    game.step()
+                    self.assertEqual(game.frames, 0)
+                    game.step()
+                    self.assertEqual(game.frames, 1)
+                    self.assertFalse(gamekit.keyboard.space)
+                    self.assertEqual(pending, [])
+                finally:
+                    game.close()
+                self.assertEqual(callbacks, {})
+
     def test_malformed_controls_raise_before_opening_the_display(self):
         for controls in (None, "Arrows", [("Arrows",)], [("Arrows", 1)], ["ab"]):
             with self.subTest(controls=controls), unittest.mock.patch.object(
@@ -2302,9 +2349,14 @@ class Input(unittest.TestCase):
 
         def poll():
             self.assertFalse(app.gamepad_pointer)
-            return next(batches)
+            batch = next(batches)
+            callback = app.on.call_args.args[1]
+            for event in batch:
+                callback(event)
+            return batch
 
-        app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=poll)
+        app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=poll,
+                                    on=unittest.mock.Mock(), off=unittest.mock.Mock())
         modules = {"board_config": types.SimpleNamespace(display_drv=display),
                    "appdev": types.SimpleNamespace(App=types.SimpleNamespace(current=lambda: app))}
         held, released = [], []
@@ -2312,8 +2364,10 @@ class Input(unittest.TestCase):
         def update(dt):
             held.append((gamekit.keyboard.space, gamekit.keyboard.left))
 
-        with patch.dict(sys.modules, modules):
-            gamekit.run({"update": update, "on_key_up": lambda key: released.append(key)}, frames=3)
+        pad = gamekit.GamepadMap()
+        with patch.dict(sys.modules, modules), patch.object(pad, "feed", wraps=pad.feed) as feed:
+            gamekit.run({"update": update, "on_key_up": lambda key: released.append(key)}, frames=3, gamepad=pad)
+        self.assertEqual(feed.call_count, 5)
         self.assertEqual(held, [(True, True), (True, False), (False, False)])
         self.assertEqual(released, [gamekit.keys.LEFT, gamekit.keys.SPACE])
         self.assertIs(app.gamepad_pointer, True)
@@ -2325,12 +2379,14 @@ class Input(unittest.TestCase):
             self.assertFalse(app.gamepad_pointer)
             raise RuntimeError("poll failed")
 
-        app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=poll)
+        app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=poll,
+                                    on=unittest.mock.Mock(), off=unittest.mock.Mock())
         modules = {"board_config": types.SimpleNamespace(display_drv=display),
                    "appdev": types.SimpleNamespace(App=types.SimpleNamespace(current=lambda: app))}
         with patch.dict(sys.modules, modules), self.assertRaisesRegex(RuntimeError, "poll failed"):
             gamekit.run({}, frames=1)
         self.assertIs(app.gamepad_pointer, True)
+        self.assertEqual(app.off.call_args, app.on.call_args)
 
     def test_standalone_board_game_opens_and_quits_its_input_app(self):
         display = FakeDisplay()
@@ -2399,7 +2455,8 @@ class Input(unittest.TestCase):
         display = FakeDisplay(100, 100)
         samples = iter([((10, 20),), ((80, 80),), ()])
         touch = Touch(lambda: next(samples), display=display)
-        app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=touch.poll, touch_dev=touch)
+        app = types.SimpleNamespace(primary=display, gamepad_pointer=True, poll=touch.poll, touch_dev=touch,
+                                    on=unittest.mock.Mock(), off=unittest.mock.Mock())
         modules = {"board_config": types.SimpleNamespace(display_drv=display),
                    "appdev": types.SimpleNamespace(App=types.SimpleNamespace(current=lambda: app))}
         held = []
@@ -4338,13 +4395,53 @@ class WorkerMusic(unittest.TestCase):
     def test_decode_failure_before_first_block_releases_the_source(self):
         from _pump_fakes import FakeDecode
 
-        with patch.object(FakeDecode, "stats", return_value=(0, 0, 0, 0, 3, 0, 0, -7)):
-            with self.assertRaisesRegex(OSError, r"Vorbis decode failed \(-7\)"):
-                self.music.play_once("song")
+        with (patch.object(FakeDecode, "stats", return_value=(0, 0, 0, 0, 3, 0, 0, -7)),
+              patch("builtins.print") as log):
+            self.music.play_once("song")
+        log.assert_called_once_with("gamekit: music song: Vorbis decode failed (-7)")
+        self.assertFalse(self.music.is_playing())
         self.assertFalse(self.voice.playing)
         self.assertEqual(self.engine._feeds, {})
         self.assertEqual(self.workers[0].stops, 1)
         self.assertEqual(self.source.file.tell(), 2)
+        self.source.deinit.assert_called_once()
+
+    def test_decode_failure_drops_only_its_voice_and_the_game_keeps_stepping(self):
+        from gamekit import audio
+
+        ended = unittest.mock.Mock()
+        game = gamekit.run({"on_music_end": ended}, display=FakeDisplay(), start_loop=False)
+        self.addCleanup(game.close)
+        self.music.play_once("song")
+        worker = self.workers[0]
+        other = self.engine.mixer.voice[1]
+        other.play(object())
+        with (patch.object(audio, "music", self.music),
+              patch.object(worker, "stats", return_value=(0, 0, 1, 0, 3, 0, 0, -1)),
+              patch("builtins.print") as log):
+            game.step()
+            game.step()
+        log.assert_called_once_with("gamekit: music: Vorbis decode failed (-1)")
+        self.assertTrue(game.running)
+        self.assertEqual(game.frames, 2)
+        self.assertFalse(self.voice.playing)
+        self.assertTrue(other.playing)
+        self.assertFalse(self.music.is_playing())
+        self.source.deinit.assert_called_once()
+        ended.assert_not_called()
+
+    def test_failed_compressed_effect_cancels_its_repeats(self):
+        sound = gamekit.audio.Sound("effect", "effect.ogg")
+        sound.play(loops=2)
+        index, _ = sound._voice
+        worker = self.workers[0]
+        with (patch.object(worker, "stats", return_value=(0, 0, 1, 0, 3, 0, 0, -1)),
+              patch("builtins.print") as log):
+            self.engine.service()
+            self.engine.service()
+        log.assert_called_once_with("gamekit: sound: Vorbis decode failed (-1)")
+        self.assertNotIn(index, self.engine._again)
+        self.assertFalse(self.engine.mixer.voice[index].playing)
         self.source.deinit.assert_called_once()
 
     def test_decode_start_timeout_uses_the_original_pcm_ring(self):
@@ -4407,14 +4504,15 @@ class WorkerMusic(unittest.TestCase):
         self.assertEqual(self.source.file.tell(), 2)
         self.assertFalse(self.source.file.closed)
 
-    def test_worker_start_error_surfaces_and_restores_the_file(self):
+    def test_worker_start_error_is_logged_and_restores_the_file(self):
         def fail(stream, **kwargs):
             self.assertEqual(stream.read(1), b"a")
             raise OSError("the driver has no decode worker")
 
         self.native.Decode = fail
-        with self.assertRaisesRegex(OSError, "the driver has no decode worker"):
+        with patch("builtins.print") as log:
             self.music.play_once("song")
+        log.assert_called_once_with("gamekit: music song: the driver has no decode worker")
         self.assertFalse(self.voice.playing)
         self.assertEqual(self.source.file.tell(), 2)
         self.source.deinit.assert_called_once()
@@ -4827,9 +4925,17 @@ class App:
     def current():
         return app
 
+    def on(self, kinds, callback):
+        self.callback = callback
+
+    def off(self, kinds, callback):
+        assert self.callback is callback
+        self.callback = None
+
     def poll(self):
         assert not self.gamepad_pointer
-        return [ev.JoyButtonDown(ev.JOYBUTTONDOWN, -1, 0)]
+        self.callback(ev.JoyButtonDown(ev.JOYBUTTONDOWN, -1, 0))
+        return []
 
 app = App()
 class AppModule:

@@ -20,7 +20,7 @@ from .canvas import Canvas, _budget_variants, _variants
 from .clock import clock
 from .hooks import call_hook, call_with_seconds, parse_defs, takes_no_seconds
 from .hooks import forget as _forget_hooks
-from .inputs import GamepadMap, TouchMap, _AppTouchEvents, _PanelTouch, keyboard, keymods, keys, mouse
+from .inputs import GamepadMap, TouchMap, _AppGamepadEvents, _AppTouchEvents, _PanelTouch, keyboard, keymods, keys, mouse
 from .rect import Rect, ZRect
 from .screen import screen
 from .storage import storage
@@ -292,6 +292,7 @@ class Game:
         self._audio_error = None
         self._owns_display = owns_display
         self._input_app = None
+        self._app_gamepad_events = None
         self._owns_input_app = False
         self._gamepad_pointer = _MISSING
         self.loop = True
@@ -419,6 +420,9 @@ class Game:
                         self.events = app.poll
                         if self.touch and app.touch_dev is not None and app.touch_dev.fingers == 1:
                             self.events = _AppTouchEvents(app.poll, app.touch_dev)
+                        if not self._owns_input_app:
+                            self._app_gamepad_events = _AppGamepadEvents(app, self.events)
+                            self.events = self._app_gamepad_events
         if self.events is None:
             host_read = getattr(board, "host_read", None) if board_display else None
             touch_read = getattr(board, "touch_read", None)
@@ -696,6 +700,9 @@ class Game:
         self._input_app = None
         if app is not None:
             app.gamepad_pointer = self._gamepad_pointer
+            if self._app_gamepad_events is not None:
+                self._app_gamepad_events.close()
+                self._app_gamepad_events = None
             if self._owns_input_app:
                 app.request_quit()
         timer = self._timer
