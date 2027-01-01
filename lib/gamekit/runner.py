@@ -20,7 +20,7 @@ from .canvas import Canvas, _budget_variants, _variants
 from .clock import clock
 from .hooks import call_hook, call_with_seconds, parse_defs, takes_no_seconds
 from .hooks import forget as _forget_hooks
-from .inputs import GamepadMap, TouchMap, _PanelTouch, keyboard, keymods, keys, mouse
+from .inputs import GamepadMap, TouchMap, _AppGamepadEvents, _AppTouchEvents, _PanelTouch, keyboard, keymods, keys, mouse
 from .rect import Rect, ZRect
 from .screen import screen
 from .storage import storage
@@ -244,8 +244,7 @@ class Game:
         display (displaydev.DisplayDriver | None): Where to show it. If omitted, the board's
             ``board_config.display_drv``, or a desktop window of the game's own size.
         events (callable | None): Returns a list of ``inputevents`` or None. If omitted,
-            the display's ``get_events``, or else the board's ``touch_read`` as the left
-            mouse button.
+            read from the display or the board's App.
         touch (bool): Treat touches as the arrows and space.
         gamepad (GamepadMap | None): Use this map for pad input, or None to disable mapping.
             If omitted, each game gets its own default map. Read the map in use as ``gamepad``.
@@ -292,6 +291,10 @@ class Game:
         self._closed = False
         self._audio_error = None
         self._owns_display = owns_display
+        self._input_app = None
+        self._app_gamepad_events = None
+        self._owns_input_app = False
+        self._gamepad_pointer = _MISSING
         self.loop = True
         self.limit = None
         self._shared = None
@@ -360,16 +363,6 @@ class Game:
                     self.display, self._owns_display = _open_display(width, height, title)
                 finally:
                     _restore_pygame_modules(game_pygame)
-        if self.events is None:
-            self.events = getattr(self.display, "get_events", None)
-        if self.events is None:
-            # A board's framebuffer has no events, but its touch panel can be the mouse.
-            board = _board_config()
-            touch_read = getattr(board, "touch_read", None)
-            if touch_read is not None:
-                self.events = _PanelTouch(touch_read, self.display, getattr(board, "touch_rotation_table", None))
-        if self.events is None:
-            self._controls = None
         if sys.implementation.name == "cpython" and sys.platform in ("linux", "darwin", "win32"):
             set_source_size = getattr(self.display, "set_source_size", None)
             if callable(set_source_size):
@@ -396,8 +389,51 @@ class Game:
         storage.load()
         if self.touch:
             self._touchmap = TouchMap(self._output.screen_w, self._output.screen_h)
+        self._start_events()
+        if self.events is None:
+            self._controls = None
         self.running = True
         self.started = True
+
+    def _start_events(self):
+        display_events = getattr(self.display, "get_events", None)
+        if display_events is not None:
+            if self.events is None:
+                self.events = display_events
+            return
+        board = _board_config() if self.events is None else sys.modules.get("board_config")
+        board_display = self.display is getattr(board, "display_drv", None)
+        if board_display:
+            from appdev import App
+
+            app = App.current()
+            if app is None and self.events is None and getattr(App, "gamepad_pointer", None) is not None:
+                app = App(board, displays=[_InputDisplay(self.display)], refresh_period=0)
+                self._owns_input_app = True
+            if self._owns_input_app or getattr(app, "primary", None) is self.display:
+                previous = getattr(app, "gamepad_pointer", _MISSING)
+                if previous is not _MISSING:
+                    self._input_app = app
+                    self._gamepad_pointer = previous
+                    app.gamepad_pointer = False
+                    if self.events is None:
+                        self.events = app.poll
+                        if self.touch and app.touch_dev is not None and app.touch_dev.fingers == 1:
+                            self.events = _AppTouchEvents(app.poll, app.touch_dev)
+                        if not self._owns_input_app:
+                            self._app_gamepad_events = _AppGamepadEvents(app, self.events)
+                            self.events = self._app_gamepad_events
+        if self.events is None:
+            host_read = getattr(board, "host_read", None) if board_display else None
+            touch_read = getattr(board, "touch_read", None)
+            if touch_read is not None:
+                touch = _PanelTouch(touch_read, self.display, getattr(board, "touch_rotation_table", None))
+                if host_read is not None:
+                    self.events = lambda: list(host_read() or ()) + (touch() or [])
+                else:
+                    self.events = touch
+            else:
+                self.events = host_read
 
     # -- hooks -----------------------------------------------------------------
 
@@ -660,6 +696,15 @@ class Game:
         self._audio_error = _audio.engine.error
         self._closed = True
         self.running = False
+        app = self._input_app
+        self._input_app = None
+        if app is not None:
+            app.gamepad_pointer = self._gamepad_pointer
+            if self._app_gamepad_events is not None:
+                self._app_gamepad_events.close()
+                self._app_gamepad_events = None
+            if self._owns_input_app:
+                app.request_quit()
         timer = self._timer
         self._timer = None
         if timer is not None:
@@ -773,6 +818,15 @@ def _board_config():
             raise
         return None
     return board_config
+
+
+class _InputDisplay:
+    """Give the App input coordinates while gamekit keeps the display open."""
+
+    def __init__(self, display):
+        self.width = display.width
+        self.height = display.height
+        self.rotation = getattr(display, "rotation", 0)
 
 
 def _open_display(width=None, height=None, title="gamekit"):
@@ -945,8 +999,7 @@ def run(target, display=None, events=None, touch=False, base=None, fps=60, frame
         display (displaydev.DisplayDriver | None): Where to show it. If omitted, the board's
             display or a desktop window.
         events (callable | None): Returns a list of ``inputevents`` or None. If omitted,
-            the display's ``get_events``, or else the board's ``touch_read`` as the left
-            mouse button.
+            read from the display or the board's App.
         touch (bool): Treat touches as the arrows and space.
         gamepad (GamepadMap | None): Use this map for pad input, or None to disable mapping.
             Omit it to use the default bindings.

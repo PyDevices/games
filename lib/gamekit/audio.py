@@ -149,6 +149,7 @@ class _Engine:
         self._serial = 0
         self._owner = [0] * VOICES
         self._again = {}
+        self._music_failed = False
         self._pump = None  # audiodev.pump, when the mixer is pulled on a thread of its own
         self.loop_buffer_ms = 0  # Size the interpreter-fed ring for loops.
         self._feeds = {}  # voice -> [file feed, underruns once empty, resampler]
@@ -231,6 +232,7 @@ class _Engine:
         self._next = 1
         self._owner = [0] * VOICES
         self._again = {}
+        self._music_failed = False
 
     def service(self):
         """Keep the speaker fed, and start the next round of a compressed sound with loops left."""
@@ -249,7 +251,10 @@ class _Engine:
                     else:
                         self._again[index] = (serial, make, left - 1, level)
                         voices[index].level = level
-                        self.start(index, make())
+                        try:
+                            self.start(index, make())
+                        except OSError as exc:
+                            self._drop_file_voice(index, exc)
 
     def start(self, index, sample, loop=False):
         """Play ``sample`` on voice ``index``.
@@ -257,6 +262,8 @@ class _Engine:
         `Prefetch` feeds compressed files for the mixer. `service` keeps each voice supplied.
         """
         self.halt(index)
+        if index == MUSIC_VOICE:
+            self._music_failed = False
         voice = self.mixer.voice[index]
         if self._pump is None or self._pump.pumpable(sample):
             playing = self._at_mixer_rate(sample)
@@ -313,8 +320,10 @@ class _Engine:
         if fed is not None:
             if fed[2] is not None:
                 fed[2].deinit()
-            fed[0].deinit()
-            fed[0].sample.deinit()
+            try:
+                fed[0].deinit()
+            finally:
+                fed[0].sample.deinit()
 
     def _refill(self, feed):
         if feed.loop and self.loop_buffer_ms > 200 and not isinstance(feed, _VorbisFeed):
@@ -336,8 +345,13 @@ class _Engine:
         for index in list(self._feeds):
             fed = self._feeds[index]
             feed = fed[0]
-            self._refill(feed)
-            if feed.finished():
+            try:
+                self._refill(feed)
+                finished = feed.finished()
+            except OSError as exc:
+                self._drop_file_voice(index, exc)
+                continue
+            if finished:
                 if isinstance(feed, _VorbisFeed):
                     if not self.mixer.voice[index].playing:
                         self._release(index)
@@ -347,6 +361,19 @@ class _Engine:
                     fed[1] = underruns
                 elif underruns > fed[1]:
                     self.halt(index)
+
+    def _drop_file_voice(self, index, error):
+        self._again.pop(index, None)
+        self._owner[index] = 0
+        kind = "sound"
+        if index == MUSIC_VOICE:
+            self._music_failed = True
+            kind = "music"
+        try:
+            self.halt(index)
+        except OSError as exc:
+            error = "%s (releasing the file: %s)" % (error, exc)
+        print("gamekit: %s: %s" % (kind, error))
 
     def play(self, sample, loop=False, level=1.0, again=None):
         """Play a sample on the next sound voice; return a token for `stop`, or None with no speaker.
@@ -365,10 +392,11 @@ class _Engine:
             index = self._next
             self._next = self._next % (VOICES - 1) + 1
         voices[index].level = level
+        self._owner[index] = 0
+        self._again.pop(index, None)
         self.start(index, sample, loop)
         self._serial += 1
         self._owner[index] = self._serial
-        self._again.pop(index, None)
         if again is not None and again[1] > 0:
             self._again[index] = (self._serial, again[0], again[1], level)
         return (index, self._serial)
@@ -542,11 +570,14 @@ class Sound:
         """
         if not engine.ensure():
             return
-        if loops < 0:
+        if self._stream:
+            again = (self._sample, loops) if loops > 0 else None
+            try:
+                self._voice = engine.play(self._sample(), loop=loops < 0, level=self._volume, again=again)
+            except OSError as exc:
+                print("gamekit: sound %s: %s" % (self.name, exc))
+        elif loops < 0:
             self._voice = engine.play(self._sample(), loop=True, level=self._volume)
-        elif self._stream:
-            again = (self._sample, loops) if loops else None
-            self._voice = engine.play(self._sample(), level=self._volume, again=again)
         else:
             pcm = self._wav()
             if loops:
@@ -734,7 +765,11 @@ class Music:
         engine.mixer.voice[MUSIC_VOICE].level = self._volume
         self._tail = False
         if self._pcm is None:
-            engine.start(MUSIC_VOICE, open_stream(self._path), self._loop)
+            try:
+                engine.start(MUSIC_VOICE, open_stream(self._path), self._loop)
+            except OSError as exc:
+                print("gamekit: music %s: %s" % (self._name, exc))
+                self.stop()
             return
         pcm = self._pcm
         loop = self._loop
@@ -764,7 +799,7 @@ class Music:
             self._pcm = pcm_for_mixer(rate, channels, bits, body)
             self._length = len(self._pcm) / (engine.rate * CHANNELS)
         self._launch()
-        self._started = True
+        self._started = self._name is not None
 
     def play(self, name):
         """Play a track from the start and repeat it."""
@@ -778,6 +813,7 @@ class Music:
         """Stop the track."""
         if engine.mixer is not None:
             engine.halt(MUSIC_VOICE)
+        engine._music_failed = False
         self._name = None
         self._started = False
         self._paused = False
@@ -820,12 +856,15 @@ class Music:
 
     def is_playing(self, name=None):
         """Say whether a track is playing, or whether this one is."""
-        if self._name is None or self._paused:
+        if self._name is None or self._paused or engine._music_failed:
             return False
         return name is None or name == self._name
 
     def tick(self, dt):
         """Step fades and notice a track ending. Returns True once when a track has just finished."""
+        if engine._music_failed:
+            self.stop()
+            return False
         if self._name is None or self._paused:
             return False
         if self._fade is not None:

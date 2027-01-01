@@ -115,6 +115,11 @@ keyboard = Keyboard()
 mouse = Mouse()
 
 _DEADZONE = 0.5
+_JOYDEVICEREMOVED = getattr(ev, "JOYDEVICEREMOVED", 0x606)  # SDL2's value on older inputevents
+_PAD_EVENTS = (
+    ev.JOYAXISMOTION, ev.JOYBUTTONDOWN, ev.JOYBUTTONUP, ev.JOYHATMOTION,
+    getattr(ev, "JOYDEVICEADDED", 0x605), _JOYDEVICEREMOVED,
+)
 
 
 class GamepadMap:
@@ -154,8 +159,10 @@ class GamepadMap:
 
     def feed(self, event):
         """Return the ``(code, down)`` changes an event causes; empty for other events."""
-        out = []
         kind = event.type
+        if kind == _JOYDEVICEREMOVED:
+            return self.drop(event.instance_id)
+        out = []
         if kind == ev.JOYBUTTONDOWN or kind == ev.JOYBUTTONUP:
             if event.button in self._buttons:
                 source = (event.instance_id, ev.JOYBUTTONDOWN, event.button)
@@ -232,6 +239,63 @@ class TouchMap:
                     self._held[fid] = code
                     out.append((code, True))
         return out
+
+
+class _AppGamepadEvents:
+    """Collect pad events dispatched by the launcher while the game is running."""
+
+    def __init__(self, app, poll):
+        self._app = app
+        self._poll = poll
+        self._pending = []
+        self._callback = self._remember
+        app.on(_PAD_EVENTS, self._callback)
+
+    def _remember(self, event):
+        self._pending.append(event)
+
+    def __call__(self):
+        batch = self._poll() or []
+        pending = self._pending
+        if not pending:
+            return batch
+        self._pending = []
+        # LVGL's timer can dispatch pad events before App.poll collects its batch.
+        # Events dispatched by App.poll itself are already in that batch.
+        seen = {id(event) for event in batch}
+        early = [event for event in pending if id(event) not in seen]
+        return early + batch if early else batch
+
+    def close(self):
+        self._app.off(_PAD_EVENTS, self._callback)
+        self._pending.clear()
+
+
+class _AppTouchEvents:
+    """Mark the App's single-finger panel events so TouchMap can recognize them."""
+
+    def __init__(self, poll, touch):
+        self._poll = poll
+        self._touch = touch
+
+    def __call__(self):
+        touches = []
+
+        def remember(event, *_):
+            touches.append(event)
+
+        self._touch.subscribe(remember)
+        try:
+            batch = self._poll()
+        finally:
+            self._touch.unsubscribe(remember)
+        for i, event in enumerate(batch or ()):
+            if any(event is touch for touch in touches):
+                if event.type == ev.MOUSEMOTION:
+                    batch[i] = ev.Motion(event.type, event.pos, event.rel, event.buttons, True, event.window)
+                else:
+                    batch[i] = ev.Button(event.type, event.pos, event.button, True, event.window)
+        return batch
 
 
 class _PanelTouch:
