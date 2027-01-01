@@ -2,10 +2,11 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Prepare or check the dependency requirements and mip compat version."""
+"""Prepare or check the dependency requirements and the versions mip reads."""
 
 import argparse
 import json
+import re
 from pathlib import Path
 import tomllib
 
@@ -56,10 +57,20 @@ def outputs(floors):
         f"# {NOTICE}\n{graphics}\n{floors['ci']['audio-pin']}\n"
     )
 
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     path = ROOT / "packages" / "gamelibs-compat" / "package.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    manifest["version"] = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    manifest["version"] = version
     yield path, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+
+    # The mip index refuses a release whose manifest metadata disagrees with VERSION.
+    for relative in ("lib/manifest.py", "packages/gamelibs-compat/manifest.py"):
+        path = ROOT / relative
+        text, count = re.subn(r'^(    version=)"[^"]*"', rf'\g<1>"{version}"',
+                              path.read_text(encoding="utf-8"), flags=re.MULTILINE)
+        if count != 1:
+            raise ValueError(f"{relative}: expected one version= line in metadata()")
+        yield path, text
 
     for relative, text in (
         ("lib/gamekit/README.md", f"On Linux and Windows, install with CPython {minimum} or later:"),

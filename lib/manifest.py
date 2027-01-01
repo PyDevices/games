@@ -9,7 +9,7 @@
 
 metadata(
     description="A small game engine in the shape of Pygame Zero: write draw() and update(), get a game.",
-    version="0.11.0",
+    version="0.11.1.dev2",
     license="MIT",
 )
 

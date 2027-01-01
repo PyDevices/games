@@ -9,7 +9,7 @@
 
 metadata(
     description="Import pgzrun, pgzero and a small slice of pygame on a board and run Pygame Zero games.",
-    version="0.11.0",
+    version="0.11.1.dev2",
     license="MIT",
 )
 
