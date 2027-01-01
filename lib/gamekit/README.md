@@ -118,6 +118,10 @@ game frames it presents.
 
 ## Map gamepad buttons
 
+Gamepads connected to a board need OmniPython `0.11.1.dev2` or newer. With an
+older version, the gamepad has no effect and gamekit uses touch and the board's
+own inputs.
+
 Buttons 0 to 3 press Space by default. The hats and first stick press the arrow
 keys. Pass your own button bindings to `run()` or `Game()`. For example, if
 your pad reports Back as button 6, you can send Escape to the game's key hooks.
