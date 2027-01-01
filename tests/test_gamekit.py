@@ -2400,6 +2400,7 @@ class Input(unittest.TestCase):
         board = types.SimpleNamespace(display_drv=display)
         app = App(displays=[display], refresh_period=0)
         self.addCleanup(app.request_quit)
+        app.pause_polling()
         with patch.object(hid.boarddev, "env_int", return_value=1):
             follower = hid.Follower(app, look_ms=60_000)
         self.addCleanup(follower.close)
@@ -2418,13 +2419,14 @@ class Input(unittest.TestCase):
             game = gamekit.run({}, start_loop=False)
         try:
             self.assertFalse(app.gamepad_pointer)
-            # Model the launcher's timer draining the App before the game polls.
-            app.poll()
-            game.step()
+            # The launcher's timer calls this same HID pump before the game polls.
+            events = app._poll_hid()
+            self.assertIn(ev.JOYBUTTONDOWN, [event.type for event in events or ()])
+            game.poll_events()
             self.assertTrue(gamekit.keyboard.space)
             self.assertEqual(mouse_presses, [])
             follower._bthid.pad = lambda: None
-            game.step()
+            game.poll_events()
             self.assertFalse(gamekit.keyboard.space)
         finally:
             game.close()
