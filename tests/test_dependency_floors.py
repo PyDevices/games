@@ -14,6 +14,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPAT = Path("packages/gamelibs-compat/package.json")
+MANIFESTS = (Path("lib/manifest.py"), Path("packages/gamelibs-compat/manifest.py"))
 
 
 class CompatVersion(unittest.TestCase):
@@ -30,6 +31,7 @@ class CompatVersion(unittest.TestCase):
                 "lib/gamekit/README.md",
                 "docs/get-started/play-on-desktop.md",
                 COMPAT,
+                *MANIFESTS,
             ):
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -45,10 +47,14 @@ class CompatVersion(unittest.TestCase):
             )
             self.assertEqual(stale.returncode, 1, stale.stdout + stale.stderr)
             self.assertIn(COMPAT.as_posix(), stale.stderr)
+            for relative in MANIFESTS:
+                self.assertIn(relative.as_posix(), stale.stderr)
 
             manifest = root / COMPAT
             expected = json.loads(manifest.read_text(encoding="utf-8"))
             expected["version"] = version
             subprocess.run([sys.executable, str(script), "prepare"], check=True, timeout=10)
             self.assertEqual(json.loads(manifest.read_text(encoding="utf-8")), expected)
+            for relative in MANIFESTS:
+                self.assertIn(f'    version="{version}",', (root / relative).read_text(encoding="utf-8"))
             subprocess.run([sys.executable, str(script), "check"], check=True, timeout=10)
