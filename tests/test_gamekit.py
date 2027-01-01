@@ -2388,6 +2388,50 @@ class Input(unittest.TestCase):
         self.assertIs(app.gamepad_pointer, True)
         self.assertEqual(app.off.call_args, app.on.call_args)
 
+    @unittest.skipIf(_mprun.SOURCE is None, "Set OMNIPYTHON_SOURCE to test the real App bridge")
+    def test_board_gamepad_with_appdev_bridge(self):
+        from appdev import App, app as app_module, hid
+
+        for module in (app_module, hid, ev):
+            self.assertTrue(Path(module.__file__).resolve().is_relative_to(_mprun.SOURCE))
+        print(f"Gamekit App bridge: {hid.__file__}", file=sys.stderr)
+
+        display = FakeDisplay()
+        board = types.SimpleNamespace(display_drv=display)
+        app = App(displays=[display], refresh_period=0)
+        self.addCleanup(app.request_quit)
+        app.pause_polling()
+        with patch.object(hid.boarddev, "env_int", return_value=1):
+            follower = hid.Follower(app, look_ms=60_000)
+        self.addCleanup(follower.close)
+        app.hid = follower
+
+        # Supply a Bluetooth snapshot at the hardware boundary. App and Follower
+        # own event creation and dispatch, just as they do on the board.
+        pad = types.SimpleNamespace(axes={}, hats={}, buttons={1})
+        link = types.SimpleNamespace(chosen={"gamepad": ["pad"]})
+        follower._bthid = types.SimpleNamespace(links=lambda: [link], pad=lambda: pad)
+        follower.update()
+
+        mouse_presses = []
+        app.on(ev.MOUSEBUTTONDOWN, mouse_presses.append)
+        with patch.dict(sys.modules, {"board_config": board}):
+            game = gamekit.run({}, start_loop=False)
+        try:
+            self.assertFalse(app.gamepad_pointer)
+            # The launcher's timer calls this same HID pump before the game polls.
+            events = app._poll_hid()
+            self.assertIn(ev.JOYBUTTONDOWN, [event.type for event in events or ()])
+            game.poll_events()
+            self.assertTrue(gamekit.keyboard.space)
+            self.assertEqual(mouse_presses, [])
+            follower._bthid.pad = lambda: None
+            game.poll_events()
+            self.assertFalse(gamekit.keyboard.space)
+        finally:
+            game.close()
+        self.assertTrue(app.gamepad_pointer)
+
     def test_standalone_board_game_opens_and_quits_its_input_app(self):
         display = FakeDisplay()
         display.quit = unittest.mock.Mock()
