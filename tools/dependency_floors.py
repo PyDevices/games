@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Prepare or check the package, test and install requirements."""
+"""Prepare or check the dependency requirements and mip compat version."""
 
 import argparse
 import json
@@ -56,6 +56,11 @@ def outputs(floors):
         f"# {NOTICE}\n{graphics}\n{floors['ci']['audio-pin']}\n"
     )
 
+    path = ROOT / "packages" / "gamelibs-compat" / "package.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["version"] = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    yield path, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+
     for relative, text in (
         ("lib/gamekit/README.md", f"On Linux and Windows, install with CPython {minimum} or later:"),
         ("docs/get-started/play-on-desktop.md",
@@ -85,9 +90,9 @@ def main():
         parser.exit(1, f"{error}\n")
 
     if stale and args.command == "check":
-        parser.exit(1, "Stale dependency requirements: " + ", ".join(stale) +
+        parser.exit(1, "Stale release metadata: " + ", ".join(stale) +
                     "\nRun python tools/dependency_floors.py prepare\n")
-    print("Updated " + ", ".join(stale) if stale else "Dependency requirements are current")
+    print("Updated " + ", ".join(stale) if stale else "Release metadata is current")
 
 
 if __name__ == "__main__":
